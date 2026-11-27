@@ -1,6 +1,6 @@
 /* Coffee Gazette service worker — offline-first app shell.
    Bump CACHE_NAME whenever app.js, index.html, or vendor files change. */
-const CACHE_NAME = "coffee-gazette-v4.2.1";
+const CACHE_NAME = "coffee-gazette-v4.2.2";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ const APP_SHELL = [
   "./assistant-inbox.js?v=1",
   "./assistant-inbox.css?v=1",
   "./app.js",
+  "./auto-backup.js",
   "./manifest.webmanifest",
   "./vendor/react.production.min.js",
   "./vendor/react-dom.production.min.js",

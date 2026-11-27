@@ -157,9 +157,30 @@
         JournalInbox.saveData(localStorage, data);
       } catch (e) { return; }
       if (!idbRestorePending) {
+        autoBackup.capture();
         idbSet(STORAGE_KEY, JournalInbox.readCollection(localStorage)).catch(() => {});
       }
     }
+
+    const autoBackup = window.AutoBackup.create({
+      id: "coffee-gazette", name: "Coffee Gazette",
+      read: () => {
+        const { data, receipts } = JournalInbox.readCollection(localStorage);
+        return { ...normalizeData(data), assistantReceipts: receipts };
+      },
+      validate: raw => {
+        if (!raw || typeof raw.notes !== "string" || !Array.isArray(raw.beans) ||
+            !BREW_METHODS.every(m => Array.isArray(raw[m.key])) || !Array.isArray(raw.assistantReceipts)) throw new Error("Invalid Coffee Gazette recovery copy.");
+        return { ...normalizeData(raw), assistantReceipts: raw.assistantReceipts.map(JournalInbox.validateReceipt) };
+      },
+      apply: async raw => {
+        const data = normalizeData(raw);
+        JournalInbox.saveData(localStorage, data, raw.assistantReceipts);
+        await idbSet(STORAGE_KEY, JournalInbox.readCollection(localStorage)).catch(() => {});
+        window.dispatchEvent(new CustomEvent('coffee-auto-restored',{detail:data}));
+        return true;
+      }
+    });
 
     // ── Backup recency ──────────────────────────────────────────────────────
     const LAST_BACKUP_KEY = "coffee-gazette-last-backup";
@@ -488,6 +509,11 @@
         return () => receiver.destroy();
       }, [inboxReady]);
 
+      useEffect(() => {
+        const restore = event => setData(event.detail);
+        window.addEventListener('coffee-auto-restored',restore);
+        return () => window.removeEventListener('coffee-auto-restored',restore);
+      },[]);
       useEffect(() => {
         saveData(data);
       }, [data]);
@@ -1090,6 +1116,9 @@
 
                 <AssistantEntries inbox={inbox} />
                 <div className="settings-section-label">Data Transfer</div>
+                <div className="settings-row">
+                  <button type="button" className="btn-settings-action outline" onClick={() => autoBackup.open()}>Auto Backup</button>
+                </div>
 
                 {/* Export */}
                 <div className="settings-row">
