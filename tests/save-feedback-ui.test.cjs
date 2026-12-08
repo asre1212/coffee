@@ -61,7 +61,7 @@ const server=http.createServer(async(req,res)=>{
   assert.deepEqual(await mirror(),await saved());
   await page.evaluate(()=>{window.__mirrorDelays=[180,0];window.__mirrorNotes=[];});
   await notes.fill('First rapid edit');await page.waitForFunction(()=>JournalInbox.readCollection(localStorage).data.notes==='First rapid edit');await notes.fill('Latest rapid edit');
-  await page.waitForFunction(()=>window.__mirrorNotes.includes('First rapid edit')&&window.__mirrorNotes.includes('Latest rapid edit'));
+  await page.waitForFunction(()=>window.__mirrorNotes.includes('Latest rapid edit'));
   assert.equal((await mirror()).data.notes,'Latest rapid edit');assert.deepEqual(await mirror(),await saved());assert.equal((await saved()).receipts.length,1);assert.deepEqual(errors,[]);
   const recovered=await saved();
   await page.evaluate(k=>{sessionStorage.setItem('mirror-recovery','yes');localStorage.removeItem(k);},key);await page.reload();

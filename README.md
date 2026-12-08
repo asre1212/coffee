@@ -89,6 +89,7 @@ node tests/splash-ui.test.cjs
 node tests/external-folder-ui.test.cjs
 node tests/worker-update-ui.test.cjs
 node tests/save-feedback-ui.test.cjs
+node tests/storage-consistency-ui.test.cjs
 ```
 
 `PLAYWRIGHT_MODULE` can point to an installed Playwright module and `CHROMIUM_PATH`
@@ -112,3 +113,12 @@ Notes stay on the current page until retry succeeds; keep the page open or use
 Download Backup to preserve that in-memory journal. A separate warning identifies
 when the journal saved but its IndexedDB recovery copy could not be updated.
 The save-feedback test uses synthetic blocked storage and delayed mirror writes.
+
+If another tab changes the journal, this page keeps its draft and asks you to
+reload the latest saved version before saving again. Reloading requires
+confirmation because it discards unsaved edits. This is stale-page feedback,
+not an atomic multi-tab merge. If a recovery copy cannot be read or validated,
+it remains unchanged; retry recovery or restore a supported backup in Settings.
+The browser checks explicitly await asynchronous IndexedDB/cache conditions via
+`tests/wait-for-async.cjs`; worker lifecycle assertions verify both the document's
+controller and the active worker's fixture version before offline reopening.

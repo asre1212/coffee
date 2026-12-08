@@ -1,3 +1,4 @@
+const waitForAsync=require('./wait-for-async.cjs');
 // Synthetic manual journal workflows through the real app at a mobile viewport.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert=require('node:assert/strict');
@@ -71,7 +72,7 @@ const server=http.createServer(async(req,res)=>{
   saved=await collection();assert.equal(saved.data.espresso.length,0);assert.equal(saved.data.beans.length,1);assert.equal(saved.data.pourover.length,1);assert.equal(saved.receipts.length,1);assert.equal(saved.data.notes,'Synthetic notes retained');
   // Wait for the app's real mirror write to commit, then simulate primary-store
   // eviction only. Reload must recover this state without clobbering the mirror.
-  await page.waitForFunction(async expected=>{
+  await waitForAsync(page,async expected=>{
    const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('coffee-gazette',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
    const value=await new Promise((resolve,reject)=>{const r=db.transaction('kv').objectStore('kv').get('coffee-gazette-data-v3');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});db.close();return JSON.stringify(value)===expected;
   },JSON.stringify(saved));
