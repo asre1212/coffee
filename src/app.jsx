@@ -579,13 +579,12 @@
       const refreshApp = async () => {
         try {
           if ("serviceWorker" in navigator) {
-            const regs = await navigator.serviceWorker.getRegistrations();
-            await Promise.all(regs.map(r => r.update()));
+            const scope = new URL("./", document.baseURI).href;
+            const registration = await navigator.serviceWorker.getRegistration(scope);
+            if (registration && registration.scope === scope) await registration.update();
           }
-          if (window.caches) {
-            const keys = await caches.keys();
-            await Promise.all(keys.map(k => caches.delete(k)));
-          }
+          // Installation replaces this app's cache only after the new shell
+          // has downloaded successfully. Preserve the healthy offline copy.
         } catch (e) {}
         window.location.reload();
       };

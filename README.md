@@ -68,3 +68,25 @@ is static; no build step runs on GitHub.
 Open **Auto Backup** in settings or notebook tools and choose a writable external folder on a supported browser. It keeps up to two distinct saved versions of brew entries, bean details, notes and delivery receipts. Restore only after reviewing the confirmation. Existing manual backup options are unchanged.
 
 Automatic backup files are written only to the selected folder; the web app stores the folder permission, not copies. iPhone Safari and Home Screen web apps cannot write automatically to a chosen Files folder. Use the regular manual export and **Save to Files** instead. Keep your exported files private.
+
+## Local regression checks
+
+Run the storage/delivery and offline/update handler checks with Node 20+:
+
+```sh
+node --test tests/assistant-inbox.test.cjs tests/service-worker.test.cjs tests/manual-refresh.test.cjs
+```
+
+For the actual app in a mobile-size Chromium viewport, install Playwright in your
+local test environment, then run:
+
+```sh
+node tests/assistant-inbox-ui.test.cjs
+node tests/offline-shell-ui.test.cjs
+```
+
+`PLAYWRIGHT_MODULE` can point to an installed Playwright module and `CHROMIUM_PATH`
+to an existing Chromium executable. The offline test uses a synthetic local
+server and a second app on the same origin. It checks a failed HTTP navigation,
+offline reopening, and manual refresh without removing the other app's cache or
+registration. These automated checks do not replace installed-device testing.
