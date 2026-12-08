@@ -131,15 +131,20 @@ async function idbSet(key, value) {
   const db = await idbOpen();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, "readwrite");
-    tx.objectStore(IDB_STORE).put(value, key);
     tx.oncomplete = () => {
       db.close();
       resolve();
     };
-    tx.onerror = () => {
+    tx.onerror = tx.onabort = () => {
       db.close();
       reject(tx.error);
     };
+    try {
+      tx.objectStore(IDB_STORE).put(value, key);
+    } catch (e) {
+      db.close();
+      reject(e);
+    }
   });
 }
 async function idbGet(key) {
@@ -178,16 +183,33 @@ function loadData() {
     return normalizeData(SAMPLE_DATA);
   }
 }
-function saveData(data) {
+
+// Snapshot each successful primary save and serialize mirror transactions;
+// delayed IndexedDB opens must not let an older edit overwrite a newer one.
+let mirrorQueue = Promise.resolve();
+function mirrorCollection(collection) {
+  const next = mirrorQueue.catch(() => {}).then(() => idbSet(STORAGE_KEY, collection));
+  mirrorQueue = next;
+  return next;
+}
+function saveData(data, receipts = []) {
   try {
-    JournalInbox.saveData(localStorage, data);
+    JournalInbox.saveData(localStorage, data, receipts);
   } catch (e) {
-    return;
+    return {
+      ok: false
+    };
   }
-  if (!idbRestorePending) {
-    autoBackup.capture();
-    idbSet(STORAGE_KEY, JournalInbox.readCollection(localStorage)).catch(() => {});
-  }
+  if (idbRestorePending) return {
+    ok: true,
+    mirror: Promise.resolve()
+  };
+  const collection = JournalInbox.readCollection(localStorage);
+  autoBackup.capture();
+  return {
+    ok: true,
+    mirror: mirrorCollection(collection)
+  };
 }
 const autoBackup = window.AutoBackup.create({
   id: "coffee-gazette",
@@ -212,7 +234,7 @@ const autoBackup = window.AutoBackup.create({
   apply: async raw => {
     const data = normalizeData(raw);
     JournalInbox.saveData(localStorage, data, raw.assistantReceipts);
-    await idbSet(STORAGE_KEY, JournalInbox.readCollection(localStorage)).catch(() => {});
+    await mirrorCollection(JournalInbox.readCollection(localStorage)).catch(() => {});
     window.dispatchEvent(new CustomEvent('coffee-auto-restored', {
       detail: data
     }));
@@ -412,13 +434,13 @@ function CountrySelector({
 }
 
 // ── Export: download all data as a .json file ──────────────────────────
-function exportData(data) {
+function exportData(data, receipts = JournalInbox.readCollection(localStorage).receipts) {
   const payload = {
     _app: "coffee-gazette",
     _version: 3,
     _exported: new Date().toISOString(),
     ...normalizeData(data),
-    assistantReceipts: JournalInbox.readCollection(localStorage).receipts
+    assistantReceipts: receipts
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: "application/json"
@@ -573,6 +595,15 @@ function CoffeeLog() {
   const [backupAt, setBackupAt] = useState(lastBackupAt);
   const [inboxReady, setInboxReady] = useState(!idbRestorePending);
   const [inbox, setInbox] = useState(null);
+  const [saveIssue, setSaveIssue] = useState(null);
+  const [saveAttempt, setSaveAttempt] = useState(0);
+  const pendingRecoveryReceipts = useRef([]);
+  const recoverySavePending = useRef(false);
+  const primarySaveIssue = operation => ({
+    kind: "primary",
+    operation,
+    text: "Your changes couldn't be saved. Keep this page open and retry saving; your draft is still here."
+  });
   useEffect(() => {
     if (!inboxReady) return;
     const receiver = AssistantInbox.create({
@@ -588,8 +619,35 @@ function CoffeeLog() {
     return () => window.removeEventListener('coffee-auto-restored', restore);
   }, []);
   useEffect(() => {
-    saveData(data);
-  }, [data]);
+    let cancelled = false;
+    const result = saveData(data, pendingRecoveryReceipts.current);
+    if (!result.ok) setSaveIssue(primarySaveIssue("notes"));else {
+      pendingRecoveryReceipts.current = [];
+      if (recoverySavePending.current) {
+        recoverySavePending.current = false;
+        setInboxReady(true);
+      }
+      setSaveIssue(null);
+      result.mirror.catch(() => {
+        if (!cancelled) setSaveIssue(current => current?.kind === "primary" ? current : {
+          kind: "mirror",
+          text: "Your journal is saved in this browser, but its recovery copy couldn't be updated. Retry saving or download a backup."
+        });
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [data, saveAttempt]);
+  useEffect(() => {
+    if (saveIssue?.kind !== "primary") return;
+    const warn = event => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [saveIssue?.kind]);
 
   // If localStorage was empty at boot, try the IndexedDB mirror once,
   // and ask the browser to protect our storage from eviction.
@@ -601,13 +659,14 @@ function CoffeeLog() {
         if (!cancelled && saved) {
           const wrapped = saved.format === 'assistant-local-collection';
           const restored = normalizeData(wrapped ? saved.data : saved);
-          JournalInbox.saveData(localStorage, restored, wrapped ? saved.receipts : []);
+          pendingRecoveryReceipts.current = wrapped ? saved.receipts.map(JournalInbox.validateReceipt) : [];
+          recoverySavePending.current = true;
           setData(restored);
         }
       }).catch(() => {
         idbRestorePending = false;
       }).finally(() => {
-        if (!cancelled) setInboxReady(true);
+        if (!cancelled && !recoverySavePending.current) setInboxReady(true);
       });
     }
     if (navigator.storage && navigator.storage.persist) {
@@ -636,7 +695,7 @@ function CoffeeLog() {
     setConfirmDelete(false);
   }, [detailId, activeTab]);
   const handleExport = () => {
-    exportData(data);
+    exportData(data, recoverySavePending.current ? pendingRecoveryReceipts.current : undefined);
     setBackupAt(lastBackupAt());
   };
   const handleExcelExport = () => {
@@ -713,7 +772,8 @@ function CoffeeLog() {
   };
   const saveForm = () => {
     if (!form.name.trim()) return;
-    setData(prev => {
+    const next = (() => {
+      const prev = data;
       const beanId = form.beanId || makeBeanId();
       const beanFacts = {
         id: beanId,
@@ -727,6 +787,7 @@ function CoffeeLog() {
         ...beanFacts
       } : bean) : [...(prev.beans || []), beanFacts];
       const entry = {
+        ...(editingId ? (prev[activeTab] || []).find(entry => entry.id === editingId) : {}),
         id: editingId || makeEntryId(),
         beanId,
         roast: form.roast,
@@ -746,14 +807,28 @@ function CoffeeLog() {
         beans,
         [activeTab]: list
       });
-    });
+    })();
+    try {
+      JournalInbox.saveData(localStorage, next, pendingRecoveryReceipts.current);
+    } catch (e) {
+      setSaveIssue(primarySaveIssue("form"));
+      return;
+    }
+    setData(next);
     closeForm();
   };
   const deleteBean = id => {
-    setData(prev => normalizeData({
-      ...prev,
-      [activeTab]: (prev[activeTab] || []).filter(b => b.id !== id)
-    }));
+    const next = normalizeData({
+      ...data,
+      [activeTab]: (data[activeTab] || []).filter(b => b.id !== id)
+    });
+    try {
+      JournalInbox.saveData(localStorage, next, pendingRecoveryReceipts.current);
+    } catch (e) {
+      setSaveIssue(primarySaveIssue("delete"));
+      return;
+    }
+    setData(next);
     setDetailId(null);
   };
   const detailBean = currentBeans.find(b => b.id === detailId);
@@ -787,9 +862,25 @@ function CoffeeLog() {
       altitude: bean.altitude || ""
     });
   };
+  const retrySave = () => {
+    if (showForm) saveForm();else if (saveIssue?.operation === "delete" && detailId) deleteBean(detailId);else setSaveAttempt(value => value + 1);
+  };
+  const saveFeedback = () => saveIssue && /*#__PURE__*/React.createElement("div", {
+    role: "alert",
+    style: {
+      padding: "12px 16px",
+      background: "#FFF5F5",
+      color: "#8B0000",
+      borderBottom: "2px solid currentColor"
+    }
+  }, /*#__PURE__*/React.createElement("p", null, saveIssue.text), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn-cancel",
+    onClick: retrySave
+  }, "Retry saving"));
   return /*#__PURE__*/React.createElement("div", {
     className: "app"
-  }, /*#__PURE__*/React.createElement("div", {
+  }, !showForm && saveFeedback(), /*#__PURE__*/React.createElement("div", {
     className: "masthead"
   }, /*#__PURE__*/React.createElement("div", {
     className: "masthead-overline"
@@ -1263,7 +1354,7 @@ function CoffeeLog() {
     className: "modal-close",
     "aria-label": "Close form",
     onClick: closeForm
-  }, "\u2715")), /*#__PURE__*/React.createElement("div", {
+  }, "\u2715")), saveFeedback(), /*#__PURE__*/React.createElement("div", {
     className: "form-body"
   }, linkedBeanOptions.length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "form-field"

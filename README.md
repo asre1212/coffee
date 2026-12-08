@@ -88,6 +88,7 @@ node tests/journal-ui.test.cjs
 node tests/splash-ui.test.cjs
 node tests/external-folder-ui.test.cjs
 node tests/worker-update-ui.test.cjs
+node tests/save-feedback-ui.test.cjs
 ```
 
 `PLAYWRIGHT_MODULE` can point to an installed Playwright module and `CHROMIUM_PATH`
@@ -105,3 +106,9 @@ The external-folder test mocks the picker and permission-handle boundary with
 in-memory files; it does not claim native directory-picker or Files testing.
 The worker update test exercises failed and successful installations using a
 synthetic local server before checking offline reopening.
+
+If saving fails, the entry form stays open and a warning offers **Retry saving**.
+Notes stay on the current page until retry succeeds; keep the page open or use
+Download Backup to preserve that in-memory journal. A separate warning identifies
+when the journal saved but its IndexedDB recovery copy could not be updated.
+The save-feedback test uses synthetic blocked storage and delayed mirror writes.
