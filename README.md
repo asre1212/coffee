@@ -83,6 +83,11 @@ local test environment, then run:
 ```sh
 node tests/assistant-inbox-ui.test.cjs
 node tests/offline-shell-ui.test.cjs
+node tests/backup-compatibility-ui.test.cjs
+node tests/journal-ui.test.cjs
+node tests/splash-ui.test.cjs
+node tests/external-folder-ui.test.cjs
+node tests/worker-update-ui.test.cjs
 ```
 
 `PLAYWRIGHT_MODULE` can point to an installed Playwright module and `CHROMIUM_PATH`
@@ -90,3 +95,13 @@ to an existing Chromium executable. The offline test uses a synthetic local
 server and a second app on the same origin. It checks a failed HTTP navigation,
 offline reopening, and manual refresh without removing the other app's cache or
 registration. These automated checks do not replace installed-device testing.
+
+The backup compatibility checks use only synthetic local files. Current Auto
+Backup files must pass their stored SHA-256 digest before a restore confirmation
+is shown; normal manual exports and supported legacy imports keep their existing
+format. The splash test emulates the standalone signal in Chromium, rather than
+claiming installed iPhone behavior.
+The external-folder test mocks the picker and permission-handle boundary with
+in-memory files; it does not claim native directory-picker or Files testing.
+The worker update test exercises failed and successful installations using a
+synthetic local server before checking offline reopening.
