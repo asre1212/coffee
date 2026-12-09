@@ -1,4 +1,4 @@
-// Local browser checks of the authored splash entry point and documented dates.
+// No-splash startup regression through the actual local app entry point.
 // The standalone signal is emulated; this does not test a physical installed PWA.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert=require('node:assert/strict');
@@ -12,42 +12,17 @@ const server=http.createServer(async(req,res)=>{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']});
  try{
-  const url='http://127.0.0.1:'+server.address().port+'/';
-  const cases=[
-   ['2026-12-10T04:59:59.000Z','winter'],['2026-12-10T05:00:00.000Z','christmas'],
-   ['2026-12-27T05:00:00.000Z','newyear'],['2027-01-04T05:00:00.000Z','winter'],
-   ['2027-02-07T05:00:00.000Z','valentine'],['2027-02-16T05:00:00.000Z','winter'],
-   ['2027-03-01T05:00:00.000Z','spring'],['2027-06-01T04:00:00.000Z','summer'],
-   ['2027-06-27T04:00:00.000Z','july4'],['2027-07-08T04:00:00.000Z','summer'],
-   ['2027-09-01T04:00:00.000Z','autumn'],['2027-10-18T04:00:00.000Z','halloween'],
-   ['2027-11-02T04:00:00.000Z','autumn'],
-  ];
-  for(const [date,theme] of cases){
-   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block',reducedMotion:'reduce'});
+  for(const standalone of [false,true])for(const reducedMotion of ['no-preference','reduce']){
+   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block',reducedMotion});
    await context.route('https://fonts.**',r=>r.abort());
-   await context.addInitScript(fixed=>{
-    Object.defineProperty(navigator,'standalone',{value:true});
-    const NativeDate=Date;
-    window.Date=class extends NativeDate{constructor(...args){super(...(args.length?args:[fixed]));}static now(){return new NativeDate(fixed).getTime();}};
-   },date);
-   const page=await context.newPage();
-   await page.goto(url);
-   const splash=page.locator('#seasonal-splash');
-   assert.equal(await splash.getAttribute('data-theme'),theme,date);
-   assert.equal(await splash.evaluate(e=>getComputedStyle(e).animationName),'sp-still-exit');
-   assert.equal(await splash.locator('.sp-steam').first().evaluate(e=>getComputedStyle(e).animationName),'none');
-   await splash.waitFor({state:'detached'});
-   await page.getByRole('button',{name:'+ Log New Bean',exact:true}).click();
-   await page.getByLabel('Bean Name',{exact:true}).waitFor();
-   await page.reload();
-   assert.equal(await page.locator('#seasonal-splash').count(),0);
-   await context.close();
+   await context.addInitScript(value=>{
+    Object.defineProperty(navigator,'standalone',{value});window.__splashSeen=false;
+    new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)if(node.nodeType===1&&(node.id==='seasonal-splash'||node.querySelector?.('#seasonal-splash')))window.__splashSeen=true;}).observe(document,{childList:true,subtree:true});
+   },standalone);
+   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port+'/');
+   assert.equal(await page.locator('#seasonal-splash,#seasonal-splash-styles,#seasonal-splash-script').count(),0);
+   await page.getByRole('button',{name:'+ Log New Bean',exact:true}).click();await page.getByLabel('Bean Name',{exact:true}).fill('Synthetic direct-start bean');await page.getByRole('button',{name:'Log Bean',exact:true}).click();await page.getByRole('dialog',{name:'New entry',exact:true}).waitFor({state:'detached'});await page.getByText('Synthetic direct-start bean',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.__splashSeen),false);
+   await page.reload();await page.getByText('Synthetic direct-start bean',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.__splashSeen),false);assert.equal(await page.locator('#seasonal-splash,#seasonal-splash-styles,#seasonal-splash-script').count(),0);assert.deepEqual(errors,[]);await context.close();console.log('No splash: standalone='+standalone+', reducedMotion='+reducedMotion+'; immediate journal entry and saved reload passed');
   }
-  const ordinary=await browser.newContext({serviceWorkers:'block'});
-  await ordinary.route('https://fonts.**',r=>r.abort());
-  const page=await ordinary.newPage();await page.goto(url);
-  assert.equal(await page.locator('#seasonal-splash').count(),0);
-  await ordinary.close();
-  console.log('Coffee splash UI: 13 New York date/boundary fixtures, reduced motion, two-second dismissal, usable app afterward, no replay on reload, and no ordinary-tab splash passed (standalone signal emulated)');
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

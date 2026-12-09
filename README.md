@@ -143,8 +143,8 @@ registration. These automated checks do not replace installed-device testing.
 The backup compatibility checks use only synthetic local files. Current Auto
 Backup files must pass their stored SHA-256 digest before a restore confirmation
 is shown; normal manual exports and supported legacy imports keep their existing
-format. The splash test emulates the standalone signal in Chromium, rather than
-claiming installed iPhone behavior.
+format. The startup check verifies no splash and usable journal entry in ordinary and
+emulated standalone Chromium launches; it does not claim installed iPhone behavior.
 The external-folder test mocks the picker and permission-handle boundary with
 in-memory files; it does not claim native directory-picker or Files testing.
 The worker update test exercises failed and successful installations using a
