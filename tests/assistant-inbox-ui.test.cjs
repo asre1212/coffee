@@ -12,6 +12,7 @@ const fs=require('node:fs'),http=require('node:http'),pathlib=require('node:path
    const core=createCore(app),context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}),page=await context.newPage(),errors=[];
    page.on('pageerror',e=>errors.push(e.message));
    await context.route('https://fonts.**',r=>r.abort());
+   await context.addInitScript(()=>{const read=FileReader.prototype.readAsText;FileReader.prototype.readAsText=function(file,...args){if(file.name==='synthetic-pending-native.json'){const callback=this.onload;this.onload=e=>{window.__pendingNative=()=>callback.call(this,e);};}return read.call(this,file,...args);};});
    const files=new Map();let failDelete=false,deleteCount=0;
    await context.route('https://api.github.com/**',async route=>{
     const request=route.request(),url=new URL(request.url());
@@ -54,12 +55,15 @@ const fs=require('node:fs'),http=require('node:http'),pathlib=require('node:path
    const payload={app,version:1,id,entries:[{id:randomUUID(),name,city:'New York',country:'US',company:'Test company',method:'espresso',roaster:'Test roaster',notes:'Preserve these notes',contacts:[{name:'Test Contact',email:'example@example.test'}]}]};
    async function queue(p){const e=await core.encryptDelivery(publicFile,p),text=JSON.stringify(e),path='inbox/'+p.id+'.json';files.set(path,{text,sha:createHash('sha1').update(text).digest('hex')});return path;}
    const path=await queue(payload);
+   await page.locator('#import-file').setInputFiles({name:'synthetic-pending-native.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({_app:'coffee-gazette',beans:[],espresso:[],pourover:[],frenchpress:[],notes:'Pending older backup'}))});
+   await require('./wait-for-async.cjs')(page,()=>!!window.__pendingNative);
    failDelete=true;
    await page.locator('[data-inbox="check"]').click();
    await page.waitForFunction(()=>document.querySelector('[data-inbox="status"]').textContent.includes('cleanup pending'));
    let collection=await page.evaluate(()=>JournalInbox.readCollection(localStorage));
    let list=app==='coffee'?collection.data.espresso:collection.data;
    assert.equal(list.length,1);assert.equal(list[0].rating,null);assert.equal(deleteCount,0);
+   const accepted=collection;await page.evaluate(()=>window.__pendingNative());assert.deepEqual(await page.evaluate(()=>JournalInbox.readCollection(localStorage)),accepted,'delayed native file cannot replace newly delivered entries/receipts');await page.getByText(/journal changed while the backup/).waitFor();
    if(process.env.QA_SCREENSHOT)await page.screenshot({path:process.env.QA_SCREENSHOT,fullPage:true});
    // Reload with cleanup enabled: receipt survives and prevents duplication.
    failDelete=false;await page.reload();await settings();

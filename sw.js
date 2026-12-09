@@ -1,6 +1,6 @@
 /* Coffee Gazette service worker — offline-first app shell.
    Bump CACHE_NAME whenever app.js, index.html, or vendor files change. */
-const CACHE_NAME = "coffee-gazette-v4.2.3";
+const CACHE_NAME = "coffee-gazette-v4.2.14";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -44,15 +44,28 @@ self.addEventListener("fetch", (event) => {
   // Navigations: network-first so a normal reload picks up new versions,
   // falling back to the cached shell when offline.
   if (req.mode === "navigate") {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
-          return res;
-        })
-        .catch(() => caches.match("./index.html"))
-    );
+    event.respondWith((async () => {
+      let response;
+      try {
+        response = await fetch(req);
+        if (response.ok) {
+          // Keep the last healthy shell if storage is unavailable or full.
+          try {
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put("./index.html", response.clone());
+          } catch (e) {}
+          return response;
+        }
+      } catch (e) {}
+      // HTTP errors are failures too: never replace a working offline shell
+      // with a server error page. Limit this lookup to this app's active cache.
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match("./index.html");
+        if (cached) return cached;
+      } catch (e) {}
+      return response || Response.error();
+    })());
     return;
   }
 
