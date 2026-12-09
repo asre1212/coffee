@@ -576,7 +576,11 @@
       const saveProblem = (error, operation) => error?.code === "CONFLICT" ? conflictIssue() : error?.code === "RECOVERY" ? recoveryIssue() : error?.code === "BUSY" ? {kind:"primary",operation,text:"Another save is in progress. Your draft is still here. Retry saving."} : error?.code === "DRAFT_CHANGED" ? {kind:"primary",operation,text:"Your draft changed while saving. Review it and retry saving."} : primarySaveIssue(operation);
       useEffect(() => {
         const changed = event => {
-          if ((event.key === STORAGE_KEY || event.key === null) && localStorage.getItem(STORAGE_KEY) !== expectedPrimary) {
+          if (event.key !== STORAGE_KEY && event.key !== null) return;
+          let primaryChanged = true;
+          try { primaryChanged = localStorage.getItem(STORAGE_KEY) !== expectedPrimary; }
+          catch { /* An unreadable primary cannot safely dismiss a remote write. */ }
+          if (primaryChanged) {
             journalConflicted = true;
             setSaveIssue(conflictIssue());
             setInboxReady(false);
