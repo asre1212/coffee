@@ -74,7 +74,7 @@ Automatic backup files are written only to the selected folder; the web app stor
 Run the storage/delivery and offline/update handler checks with Node 20+:
 
 ```sh
-node --test tests/assistant-inbox.test.cjs tests/service-worker.test.cjs tests/manual-refresh.test.cjs
+node --test tests/assistant-inbox.test.cjs tests/service-worker.test.cjs tests/manual-refresh.test.cjs tests/delivery-cli.test.cjs
 ```
 
 For the actual app in a mobile-size Chromium viewport, install Playwright in your
@@ -90,6 +90,8 @@ node tests/external-folder-ui.test.cjs
 node tests/worker-update-ui.test.cjs
 node tests/save-feedback-ui.test.cjs
 node tests/storage-consistency-ui.test.cjs
+node tests/write-contention-ui.test.cjs
+node tests/restore-status-ui.test.cjs
 ```
 
 `PLAYWRIGHT_MODULE` can point to an installed Playwright module and `CHROMIUM_PATH`
@@ -122,3 +124,9 @@ it remains unchanged; retry recovery or restore a supported backup in Settings.
 The browser checks explicitly await asynchronous IndexedDB/cache conditions via
 `tests/wait-for-async.cjs`; worker lifecycle assertions verify both the document's
 controller and the active worker's fixture version before offline reopening.
+
+Supported explicit entry saves and deletes use a nonblocking Web Lock to coordinate
+with other current editors; a busy editor keeps its draft for retry. The write
+also checks its captured journal snapshot. Notes, imports and delivery retain
+their existing guards, so this is not a global atomic write/merge guarantee.
+Restore confirmation stays visible if a later folder-metadata refresh fails.

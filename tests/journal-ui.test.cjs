@@ -63,6 +63,7 @@ const server=http.createServer(async(req,res)=>{
   await page.getByRole('button',{name:'Edit Entry',exact:true}).click();
   await page.getByLabel('Brew Instructions',{exact:true}).fill('Edited synthetic espresso instructions');
   await page.getByRole('button',{name:'Save Changes',exact:true}).click();
+  await page.getByRole('dialog',{name:'Edit entry',exact:true}).waitFor({state:'detached'});
   saved=await collection();assert.equal(saved.data.espresso[0].instructions,'Edited synthetic espresso instructions');assert.equal(saved.data.pourover[0].instructions,'Synthetic pour-over instructions');
   await page.locator('.bean-card').first().click();
   await page.getByRole('button',{name:'Delete',exact:true}).click();

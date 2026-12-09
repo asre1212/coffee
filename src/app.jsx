@@ -156,12 +156,12 @@
       displayedReceipts = collection.receipts;
       return collection;
     }
-    function writeJournal(data, receipts = [], allowRecovery = false) {
+    function writeJournal(data, receipts = [], allowRecovery = false, expected = expectedPrimary) {
       if ((recoveryReadBlocked || idbRestorePending) && !allowRecovery) {
         const error = new Error("The recovery copy is not ready. Retry recovery or restore a backup.");
         error.code = "RECOVERY"; throw error;
       }
-      if (journalConflicted || localStorage.getItem(STORAGE_KEY) !== expectedPrimary) {
+      if (journalConflicted || localStorage.getItem(STORAGE_KEY) !== expected) {
         journalConflicted = true;
         const error = new Error("Another tab changed this journal. Reload latest before saving.");
         error.code = "CONFLICT"; throw error;
@@ -537,6 +537,8 @@
       const [data, setData] = useState(loadData);
       const [showForm, setShowForm] = useState(false);
       const [editingId, setEditingId] = useState(null);
+      const [formSaving, setFormSaving] = useState(false);
+      const [deleteSaving, setDeleteSaving] = useState(false);
       const [form, setForm] = useState(defaultForm);
       const [detailId, setDetailId] = useState(null);
       const [showSettings, setShowSettings] = useState(false);
@@ -556,10 +558,12 @@
       const pendingRecoveryReceipts = useRef([]);
       const recoverySavePending = useRef(false);
       const allowReload = useRef(false);
+      const editorView = useRef(null);
+      editorView.current = { form, showForm, detailId };
       const primarySaveIssue = operation => ({ kind: "primary", operation, text: "Your changes couldn't be saved. Keep this page open and retry saving; your draft is still here." });
       const conflictIssue = () => ({ kind: "conflict", text: "Another tab changed this journal. Your edits are still on this page. Reload latest only when you are ready to discard unsaved edits." });
       const recoveryIssue = () => ({ kind: "recovery", text: "The recovery copy could not be read. No journal was loaded or replaced. Retry recovery or restore a backup from Settings." });
-      const saveProblem = (error, operation) => error?.code === "CONFLICT" ? conflictIssue() : error?.code === "RECOVERY" ? recoveryIssue() : primarySaveIssue(operation);
+      const saveProblem = (error, operation) => error?.code === "CONFLICT" ? conflictIssue() : error?.code === "RECOVERY" ? recoveryIssue() : error?.code === "BUSY" ? {kind:"primary",operation,text:"Another save is in progress. Your draft is still here. Retry saving."} : error?.code === "DRAFT_CHANGED" ? {kind:"primary",operation,text:"Your draft changed while saving. Review it and retry saving."} : primarySaveIssue(operation);
       useEffect(() => {
         const changed = event => {
           if ((event.key === STORAGE_KEY || event.key === null) && localStorage.getItem(STORAGE_KEY) !== expectedPrimary) {
@@ -765,8 +769,23 @@
         setEditingId(null);
       };
 
-      const saveForm = () => {
-        if (!form.name.trim()) return;
+      // Nonblocking coordination for cooperating explicit editors. Other paths
+      // retain snapshot guards; this is not an atomic localStorage transaction.
+      const commitEditor = async (next, expected, current) => {
+        const receipts = pendingRecoveryReceipts.current.slice();
+        const action = () => {
+          if (!current()) { const error = new Error("Draft changed."); error.code = "DRAFT_CHANGED"; throw error; }
+          return writeJournal(next, receipts, false, expected);
+        };
+        if (!navigator.locks?.request) return action();
+        return navigator.locks.request("coffee-gazette-editor-write", {ifAvailable:true}, lock => {
+          if (!lock) { const error = new Error("Another save is in progress."); error.code = "BUSY"; throw error; }
+          return action();
+        });
+      };
+      const saveForm = async () => {
+        if (formSaving || !form.name.trim()) return;
+        const draft = form, expected = expectedPrimary;
         const next = (() => {
           const prev = data;
           const beanId = form.beanId || makeBeanId();
@@ -798,19 +817,25 @@
           }
           return normalizeData({ ...prev, beans, [activeTab]: list });
         })();
-        try { writeJournal(next, pendingRecoveryReceipts.current); }
-        catch (error) { setSaveIssue(saveProblem(error, "form")); return; }
+        setFormSaving(true);
+        try { await commitEditor(next, expected, () => editorView.current.showForm && editorView.current.form === draft); }
+        catch (error) { if (editorView.current.showForm) setSaveIssue(saveProblem(error, "form")); return; }
+        finally { setFormSaving(false); }
         setData(next);
         closeForm();
       };
 
-      const deleteBean = (id) => {
+      const deleteBean = async (id) => {
+        if (deleteSaving) return;
+        const expected = expectedPrimary;
         const next = normalizeData({
           ...data,
           [activeTab]: (data[activeTab] || []).filter((b) => b.id !== id),
         });
-        try { writeJournal(next, pendingRecoveryReceipts.current); }
-        catch (error) { setSaveIssue(saveProblem(error, "delete")); return; }
+        setDeleteSaving(true);
+        try { await commitEditor(next, expected, () => editorView.current.detailId === id); }
+        catch (error) { if (editorView.current.detailId === id) setSaveIssue(saveProblem(error, "delete")); return; }
+        finally { setDeleteSaving(false); }
         setData(next);
         setDetailId(null);
       };
@@ -1107,6 +1132,7 @@
               <div className="detail-actions">
                 <button
                   className={`btn-delete${confirmDelete ? " confirm" : ""}`}
+                  disabled={deleteSaving}
                   onClick={() => (confirmDelete ? deleteBean(detailBean.id) : setConfirmDelete(true))}
                 >
                   {confirmDelete ? "Tap again to delete" : "Delete"}
@@ -1345,7 +1371,7 @@
           {/* Add / Edit Modal */}
           {showForm && (
             <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && closeForm()}>
-              <div className="modal-sheet" role="dialog" aria-modal="true" aria-label={editingId ? "Edit entry" : "New entry"}>
+              <div className="modal-sheet" role="dialog" aria-modal="true" aria-busy={formSaving} aria-label={editingId ? "Edit entry" : "New entry"}>
                 <div className="modal-header">
                   <div className="modal-title">
                     {editingId ? "Edit Entry" : `New ${methodLabel(activeTab)}`}
@@ -1496,8 +1522,8 @@
 
                 <div className="form-actions">
                   <button className="btn-cancel" onClick={closeForm}>Cancel</button>
-                  <button className="btn-save" onClick={saveForm}>
-                    {editingId ? "Save Changes" : "Log Bean"}
+                  <button className="btn-save" disabled={formSaving} onClick={saveForm}>
+                    {formSaving ? "Saving…" : editingId ? "Save Changes" : "Log Bean"}
                   </button>
                 </div>
               </div>

@@ -6,7 +6,8 @@
   function create({id,name,read,validate,apply}){
     if(!/^[a-z0-9-]+$/.test(id)||[read,validate,apply].some(x=>typeof x!=='function'))throw Error('Invalid Auto Backup adapter.');
     const available=typeof w.showDirectoryPicker==='function'&&!!w.indexedDB&&!!w.crypto?.subtle;
-    let panel,config=null,opening,issue='',queue=Promise.resolve(),renderId=0;
+    let panel,config=null,opening,issue='',queue=Promise.resolve(),renderId=0,restoreAcknowledged=false;
+    function captureStatus(message){issue=(restoreAcknowledged?'Backup restored. ':'')+message;}
     function settings(action){
       return new Promise((resolve,reject)=>{
         if(!available)return resolve(null);
@@ -79,7 +80,7 @@
       try{await stream.write(body);await stream.close();}
       catch(e){try{await stream.abort();}catch{}throw e;}
       if(await (await file.getFile()).text()!==body)throw Error('Could not verify the saved folder copy.');
-      issue='Backup saved to the selected folder.';
+      captureStatus('Backup saved to the selected folder.');
       return true;
     }
     function capture(value){
@@ -96,11 +97,12 @@
           const action=()=>write(x.c,x.data);
           const ok=w.navigator.locks?await w.navigator.locks.request('journal-external-backup:'+id,action):await action();
           await render();return ok;
-        }catch(e){issue=e.message||'Could not save to the selected folder.';await render();return false;}
+        }catch(e){captureStatus(e.message||'Could not save to the selected folder.');await render();return false;}
       };
       queue=queue.then(run,run);return queue;
     }
     async function choose(){
+      restoreAcknowledged=false;
       try{
         // The picker must run directly from this tap, before any asynchronous work.
         const handle=await w.showDirectoryPicker({id:id+'-backup',mode:'readwrite'});
@@ -113,6 +115,7 @@
       await render();
     }
     async function reconnect(){
+      restoreAcknowledged=false;
       try{
         const c=config;if(!c)return;
         const result=await c.handle.requestPermission({mode:'readwrite'});
@@ -122,11 +125,12 @@
       await render();
     }
     async function restore(item){
+      restoreAcknowledged=false;
       try{
         const data=await unpack(item);
         if(!w.confirm('Restore '+name+' from this file? It may replace the data this backup covers.'))return;
         const ok=await apply(data);if(ok===false)throw Error('Restore did not complete successfully.');
-        issue='Backup restored.';await capture();
+        restoreAcknowledged=true;issue='Backup restored.';await capture();
       }catch(e){issue=e.message||'Could not restore this file.';}
       await render();
     }
@@ -148,7 +152,7 @@
             rows.push(paragraph('Selected folder: '+c.handle.name));
             const canRead=await c.handle.queryPermission({mode:'readwrite'})==='granted';
             if(!c.enabled||!canRead)rows.push(button('Reconnect or resume folder',reconnect));
-            if(c.enabled)rows.push(button('Pause Auto Backup',async()=>{try{await saveConfig({...c,enabled:false});issue='Paused; existing files were not changed.';}catch(e){issue=e.message;}await render();}));
+            if(c.enabled)rows.push(button('Pause Auto Backup',async()=>{restoreAcknowledged=false;try{await saveConfig({...c,enabled:false});issue='Paused; existing files were not changed.';}catch(e){issue=e.message;}await render();}));
             if(canRead){
               for(const [i,row] of (await entries(c)).entries())rows.push(paragraph((i?'Previous':'Most recent')+' · '+new Date(row.item.savedAt).toLocaleString()),button(i?'Restore previous':'Restore most recent',()=>restore(row.item)));
             }
@@ -164,6 +168,7 @@
     function open(){
       if(!panel){
         panel=document.createElement('dialog');panel.setAttribute('aria-label','Auto Backup');
+        panel.addEventListener('close',()=>{restoreAcknowledged=false;});
         panel.style.cssText='box-sizing:border-box;font:16px/1.4 system-ui;width:min(28rem,calc(100% - 2rem));max-height:85vh;overflow:auto;padding:1rem;background:Canvas;color:CanvasText;border:1px solid #7b858e;border-radius:.65rem';
         document.body.append(panel);
       }
