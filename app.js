@@ -892,7 +892,12 @@ function CoffeeLog() {
       document.removeEventListener("focusin", focusInside, true);
       document.removeEventListener("keydown", contain, true);
       for (const [element, inert] of previous) element.inert = inert;
+      const closingDetailId = editorView.current.detailId,
+        closingFocus = document.activeElement;
       requestAnimationFrame(() => {
+        // A later navigation or deliberate focus move owns focus now.
+        if (editorView.current.showForm || settingsSheet.current || editorView.current.detailId !== closingDetailId) return;
+        if (document.activeElement !== document.body && document.activeElement !== closingFocus) return;
         const card = editingId && [...document.querySelectorAll(".bean-card")].find(element => element.dataset.entryId === String(editingId));
         const target = opener?.isConnected ? opener : card || document.querySelector(".btn-add");
         if (target && !target.closest("[inert]")) target.focus({
