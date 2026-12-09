@@ -2,6 +2,7 @@
 const {
   useState,
   useEffect,
+  useLayoutEffect,
   useRef
 } = React;
 const ratingText = r => typeof r === "number" ? r.toFixed(2) : "Unrated";
@@ -571,6 +572,7 @@ async function exportToExcel(data) {
 function importData(file, onSuccess, onError) {
   const reader = new FileReader();
   reader.onload = e => {
+    let next, receipts;
     try {
       const parsed = JSON.parse(e.target.result);
       // Accept both raw shape and exported shape with _meta keys.
@@ -580,9 +582,16 @@ function importData(file, onSuccess, onError) {
         onError("This doesn't look like a Coffee Gazette backup file.");
         return;
       }
-      onSuccess(normalizeData(parsed), parsed.assistantReceipts || []);
+      next = normalizeData(parsed);
+      receipts = parsed.assistantReceipts || [];
     } catch {
       onError("Could not read file. Make sure it's a Coffee Gazette backup.");
+      return;
+    }
+    try {
+      onSuccess(next, receipts);
+    } catch (error) {
+      onError(error?.code === "CONFLICT" || error?.code === "RECOVERY" ? error.message : "Could not save imported backup. Keep this backup file and retry.");
     }
   };
   reader.readAsText(file);
@@ -655,6 +664,9 @@ function CoffeeLog() {
   const pendingRecoveryReceipts = useRef([]);
   const recoverySavePending = useRef(false);
   const allowReload = useRef(false);
+  const settingsSheet = useRef(null),
+    formSheet = useRef(null),
+    modalOpener = useRef(null);
   const editorView = useRef(null);
   editorView.current = {
     form,
@@ -804,7 +816,7 @@ function CoffeeLog() {
   // Escape closes the topmost layer (form modal, settings, detail view)
   useEffect(() => {
     const onKeyDown = e => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
       if (showForm) {
         setShowForm(false);
         setEditingId(null);
@@ -813,6 +825,74 @@ function CoffeeLog() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showForm, showSettings, detailId]);
+
+  // Keep custom sheets modal for keyboard users; native child dialogs own
+  // their top layer and Escape handling while open.
+  useLayoutEffect(() => {
+    const sheet = showForm ? formSheet.current : showSettings ? settingsSheet.current : null;
+    if (!sheet) return;
+    const overlay = sheet.parentElement,
+      parent = overlay.parentElement;
+    const opener = modalOpener.current || document.activeElement;
+    modalOpener.current = null;
+    const heading = sheet.querySelector("[data-modal-title]") || sheet;
+    const previous = new Map();
+    const isolate = () => {
+      for (const sibling of parent.children) if (sibling !== overlay) {
+        if (!previous.has(sibling)) previous.set(sibling, sibling.inert);
+        sibling.inert = true;
+      }
+    };
+    isolate();
+    const observer = new MutationObserver(isolate);
+    observer.observe(parent, {
+      childList: true
+    });
+    const nativeOpen = () => !!document.querySelector("dialog[open]");
+    const controls = () => [...sheet.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex]')].filter(element => !element.disabled && element.tabIndex >= 0 && element.getClientRects().length && getComputedStyle(element).visibility !== "hidden");
+    const focusInside = event => {
+      if (!nativeOpen() && !sheet.contains(event.target)) heading.focus({
+        preventScroll: true
+      });
+    };
+    const contain = event => {
+      if (event.key !== "Tab" || nativeOpen()) return;
+      const list = controls(),
+        first = list[0],
+        last = list[list.length - 1],
+        active = document.activeElement;
+      if (!first) {
+        event.preventDefault();
+        heading.focus({
+          preventScroll: true
+        });
+      } else if (event.shiftKey && (active === first || active === heading || !sheet.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !sheet.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("focusin", focusInside, true);
+    document.addEventListener("keydown", contain, true);
+    heading.focus({
+      preventScroll: true
+    });
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("focusin", focusInside, true);
+      document.removeEventListener("keydown", contain, true);
+      for (const [element, inert] of previous) element.inert = inert;
+      requestAnimationFrame(() => {
+        const card = editingId && [...document.querySelectorAll(".bean-card")].find(element => element.dataset.entryId === String(editingId));
+        const target = opener?.isConnected ? opener : card || document.querySelector(".btn-add");
+        if (target && !target.closest("[inert]")) target.focus({
+          preventScroll: true
+        });
+      });
+    };
+  }, [showForm, showSettings]);
 
   // Delete needs a second tap to confirm; re-arm when the context changes
   useEffect(() => {
@@ -880,14 +960,16 @@ function CoffeeLog() {
     if (items.length) acc[roast] = items;
     return acc;
   }, {});
-  const openAdd = () => {
+  const openAdd = event => {
+    modalOpener.current = event?.currentTarget || document.activeElement;
     setForm({
       ...defaultForm
     });
     setEditingId(null);
     setShowForm(true);
   };
-  const openEdit = bean => {
+  const openEdit = (bean, event) => {
+    modalOpener.current = event?.currentTarget || document.activeElement;
     setForm({
       ...bean
     });
@@ -1060,7 +1142,8 @@ function CoffeeLog() {
   }, "The Coffee Gazette"), /*#__PURE__*/React.createElement("button", {
     className: "btn-settings",
     "aria-label": "Settings, export, and import",
-    onClick: () => {
+    onClick: event => {
+      modalOpener.current = event.currentTarget;
       setShowSettings(true);
       setImportMsg(null);
       setExcelMsg(null);
@@ -1287,7 +1370,7 @@ function CoffeeLog() {
     onClick: () => confirmDelete ? deleteBean(detailBean.id) : setConfirmDelete(true)
   }, confirmDelete ? "Tap again to delete" : "Delete"), /*#__PURE__*/React.createElement("button", {
     className: "btn-edit",
-    onClick: () => openEdit(detailBean)
+    onClick: event => openEdit(detailBean, event)
   }, "Edit Entry"))) : !showOrigin && !showAltitude ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "edition-bar"
   }, /*#__PURE__*/React.createElement("span", {
@@ -1333,6 +1416,7 @@ function CoffeeLog() {
   }), roast.toUpperCase(), " ROAST \xB7 ", beans.length, " ", beans.length === 1 ? "ENTRY" : "ENTRIES"), beans.map(bean => /*#__PURE__*/React.createElement("div", {
     key: bean.id,
     className: "bean-card",
+    "data-entry-id": bean.id,
     role: "button",
     tabIndex: 0,
     "aria-label": `${bean.name}${bean.roaster ? `, ${bean.roaster}` : ""} — view details`,
@@ -1412,6 +1496,7 @@ function CoffeeLog() {
     className: "modal-overlay",
     onClick: e => e.target === e.currentTarget && setShowSettings(false)
   }, /*#__PURE__*/React.createElement("div", {
+    ref: settingsSheet,
     className: "modal-sheet",
     role: "dialog",
     "aria-modal": "true",
@@ -1419,7 +1504,9 @@ function CoffeeLog() {
   }, /*#__PURE__*/React.createElement("div", {
     className: "modal-header"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "modal-title"
+    className: "modal-title",
+    tabIndex: -1,
+    "data-modal-title": ""
   }, "Settings"), /*#__PURE__*/React.createElement("button", {
     className: "modal-close",
     "aria-label": "Close settings",
@@ -1512,6 +1599,7 @@ function CoffeeLog() {
     className: "modal-overlay",
     onClick: e => e.target === e.currentTarget && closeForm()
   }, /*#__PURE__*/React.createElement("div", {
+    ref: formSheet,
     className: "modal-sheet",
     role: "dialog",
     "aria-modal": "true",
@@ -1520,7 +1608,9 @@ function CoffeeLog() {
   }, /*#__PURE__*/React.createElement("div", {
     className: "modal-header"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "modal-title"
+    className: "modal-title",
+    tabIndex: -1,
+    "data-modal-title": ""
   }, editingId ? "Edit Entry" : `New ${methodLabel(activeTab)}`), /*#__PURE__*/React.createElement("button", {
     className: "modal-close",
     "aria-label": "Close form",

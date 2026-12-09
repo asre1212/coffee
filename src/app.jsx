@@ -1,4 +1,4 @@
-    const { useState, useEffect, useRef } = React;
+    const { useState, useEffect, useLayoutEffect, useRef } = React;
     const ratingText = r => typeof r === "number" ? r.toFixed(2) : "Unrated";
 
     const STORAGE_KEY = "coffee-gazette-data-v3";
@@ -477,6 +477,7 @@
     function importData(file, onSuccess, onError) {
       const reader = new FileReader();
       reader.onload = (e) => {
+        let next, receipts;
         try {
           const parsed = JSON.parse(e.target.result);
           // Accept both raw shape and exported shape with _meta keys.
@@ -490,9 +491,15 @@
             onError("This doesn't look like a Coffee Gazette backup file.");
             return;
           }
-          onSuccess(normalizeData(parsed), parsed.assistantReceipts || []);
+          next = normalizeData(parsed);
+          receipts = parsed.assistantReceipts || [];
         } catch {
           onError("Could not read file. Make sure it's a Coffee Gazette backup.");
+          return;
+        }
+        try { onSuccess(next, receipts); }
+        catch (error) {
+          onError(error?.code === "CONFLICT" || error?.code === "RECOVERY" ? error.message : "Could not save imported backup. Keep this backup file and retry.");
         }
       };
       reader.readAsText(file);
@@ -558,6 +565,7 @@
       const pendingRecoveryReceipts = useRef([]);
       const recoverySavePending = useRef(false);
       const allowReload = useRef(false);
+      const settingsSheet = useRef(null), formSheet = useRef(null), modalOpener = useRef(null);
       const editorView = useRef(null);
       editorView.current = { form, showForm, detailId };
       const primarySaveIssue = operation => ({ kind: "primary", operation, text: "Your changes couldn't be saved. Keep this page open and retry saving; your draft is still here." });
@@ -657,7 +665,7 @@
       // Escape closes the topmost layer (form modal, settings, detail view)
       useEffect(() => {
         const onKeyDown = (e) => {
-          if (e.key !== "Escape") return;
+          if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
           if (showForm) { setShowForm(false); setEditingId(null); }
           else if (showSettings) setShowSettings(false);
           else if (detailId) setDetailId(null);
@@ -665,6 +673,51 @@
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
       }, [showForm, showSettings, detailId]);
+
+      // Keep custom sheets modal for keyboard users; native child dialogs own
+      // their top layer and Escape handling while open.
+      useLayoutEffect(() => {
+        const sheet = showForm ? formSheet.current : showSettings ? settingsSheet.current : null;
+        if (!sheet) return;
+        const overlay = sheet.parentElement, parent = overlay.parentElement;
+        const opener = modalOpener.current || document.activeElement;
+        modalOpener.current = null;
+        const heading = sheet.querySelector("[data-modal-title]") || sheet;
+        const previous = new Map();
+        const isolate = () => {
+          for (const sibling of parent.children) if (sibling !== overlay) {
+            if (!previous.has(sibling)) previous.set(sibling, sibling.inert);
+            sibling.inert = true;
+          }
+        };
+        isolate();
+        const observer = new MutationObserver(isolate);
+        observer.observe(parent, {childList:true});
+        const nativeOpen = () => !!document.querySelector("dialog[open]");
+        const controls = () => [...sheet.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex]')].filter(element => !element.disabled && element.tabIndex >= 0 && element.getClientRects().length && getComputedStyle(element).visibility !== "hidden");
+        const focusInside = event => { if (!nativeOpen() && !sheet.contains(event.target)) heading.focus({preventScroll:true}); };
+        const contain = event => {
+          if (event.key !== "Tab" || nativeOpen()) return;
+          const list = controls(), first = list[0], last = list[list.length - 1], active = document.activeElement;
+          if (!first) { event.preventDefault(); heading.focus({preventScroll:true}); }
+          else if (event.shiftKey && (active === first || active === heading || !sheet.contains(active))) { event.preventDefault(); last.focus(); }
+          else if (!event.shiftKey && (active === last || !sheet.contains(active))) { event.preventDefault(); first.focus(); }
+        };
+        document.addEventListener("focusin", focusInside, true);
+        document.addEventListener("keydown", contain, true);
+        heading.focus({preventScroll:true});
+        return () => {
+          observer.disconnect();
+          document.removeEventListener("focusin", focusInside, true);
+          document.removeEventListener("keydown", contain, true);
+          for (const [element, inert] of previous) element.inert = inert;
+          requestAnimationFrame(() => {
+            const card = editingId && [...document.querySelectorAll(".bean-card")].find(element => element.dataset.entryId === String(editingId));
+            const target = opener?.isConnected ? opener : card || document.querySelector(".btn-add");
+            if (target && !target.closest("[inert]")) target.focus({preventScroll:true});
+          });
+        };
+      }, [showForm, showSettings]);
 
       // Delete needs a second tap to confirm; re-arm when the context changes
       useEffect(() => {
@@ -751,13 +804,15 @@
         return acc;
       }, {});
 
-      const openAdd = () => {
+      const openAdd = event => {
+        modalOpener.current = event?.currentTarget || document.activeElement;
         setForm({ ...defaultForm });
         setEditingId(null);
         setShowForm(true);
       };
 
-      const openEdit = (bean) => {
+      const openEdit = (bean, event) => {
+        modalOpener.current = event?.currentTarget || document.activeElement;
         setForm({ ...bean });
         setEditingId(bean.id);
         setShowForm(true);
@@ -902,7 +957,7 @@
             <div className="masthead-overline">Daily Record</div>
             <div className="masthead-row">
               <div className="masthead-title">The Coffee Gazette</div>
-              <button className="btn-settings" aria-label="Settings, export, and import" onClick={() => { setShowSettings(true); setImportMsg(null); setExcelMsg(null); setBackupAt(lastBackupAt()); }} title="Settings / Export / Import">
+              <button className="btn-settings" aria-label="Settings, export, and import" onClick={event => { modalOpener.current = event.currentTarget; setShowSettings(true); setImportMsg(null); setExcelMsg(null); setBackupAt(lastBackupAt()); }} title="Settings / Export / Import">
                 ⚙
               </button>
             </div>
@@ -1137,7 +1192,7 @@
                 >
                   {confirmDelete ? "Tap again to delete" : "Delete"}
                 </button>
-                <button className="btn-edit" onClick={() => openEdit(detailBean)}>Edit Entry</button>
+                <button className="btn-edit" onClick={event => openEdit(detailBean, event)}>Edit Entry</button>
               </div>
             </>
           ) : !showOrigin && !showAltitude ? (
@@ -1190,6 +1245,7 @@
                       <div
                         key={bean.id}
                         className="bean-card"
+                        data-entry-id={bean.id}
                         role="button"
                         tabIndex={0}
                         aria-label={`${bean.name}${bean.roaster ? `, ${bean.roaster}` : ""} — view details`}
@@ -1269,9 +1325,9 @@
           {/* Settings / Export / Import Modal */}
           {showSettings && (
             <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && setShowSettings(false)}>
-              <div className="modal-sheet" role="dialog" aria-modal="true" aria-label="Settings">
+              <div ref={settingsSheet} className="modal-sheet" role="dialog" aria-modal="true" aria-label="Settings">
                 <div className="modal-header">
-                  <div className="modal-title">Settings</div>
+                  <div className="modal-title" tabIndex={-1} data-modal-title="">Settings</div>
                   <button className="modal-close" aria-label="Close settings" onClick={() => setShowSettings(false)}>✕</button>
                 </div>
 
@@ -1371,9 +1427,9 @@
           {/* Add / Edit Modal */}
           {showForm && (
             <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && closeForm()}>
-              <div className="modal-sheet" role="dialog" aria-modal="true" aria-busy={formSaving} aria-label={editingId ? "Edit entry" : "New entry"}>
+              <div ref={formSheet} className="modal-sheet" role="dialog" aria-modal="true" aria-busy={formSaving} aria-label={editingId ? "Edit entry" : "New entry"}>
                 <div className="modal-header">
-                  <div className="modal-title">
+                  <div className="modal-title" tabIndex={-1} data-modal-title="">
                     {editingId ? "Edit Entry" : `New ${methodLabel(activeTab)}`}
                   </div>
                   <button className="modal-close" aria-label="Close form" onClick={closeForm}>✕</button>

@@ -92,6 +92,7 @@ node tests/save-feedback-ui.test.cjs
 node tests/storage-consistency-ui.test.cjs
 node tests/write-contention-ui.test.cjs
 node tests/restore-status-ui.test.cjs
+node tests/keyboard-modal-ui.test.cjs
 ```
 
 `PLAYWRIGHT_MODULE` can point to an installed Playwright module and `CHROMIUM_PATH`
@@ -130,3 +131,15 @@ with other current editors; a busy editor keeps its draft for retry. The write
 also checks its captured journal snapshot. Notes, imports and delivery retain
 their existing guards, so this is not a global atomic write/merge guarantee.
 Restore confirmation stays visible if a later folder-metadata refresh fails.
+
+Custom modal sheets move focus to their heading, contain Tab/Shift+Tab, keep the
+background inert and return focus on close. A native Auto Backup child dialog
+keeps its own Escape behavior. The keyboard check uses 320px and 390px viewports;
+it is not a physical iPhone or assistive-technology certification.
+
+`tests/prior-release-ui.test.cjs` is a separate release-transition check. Set
+`COFFEE_PRIOR_RELEASE` to a verified local archive of prior PR commit
+`5c7140b56fc400f35c504a6b63b76494eb719e87`, with adjacent `prior-manifest.json`
+containing its commit and file hashes. It serves those whole files, then current
+files, on one local origin; it never accesses the live app or rewrites worker
+source. The review release matrix records the archive setup and observed hashes.
