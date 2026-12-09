@@ -69,6 +69,41 @@ Open **Auto Backup** in settings or notebook tools and choose a writable externa
 
 Automatic backup files are written only to the selected folder; the web app stores the folder permission, not copies. iPhone Safari and Home Screen web apps cannot write automatically to a chosen Files folder. Use the regular manual export and **Save to Files** instead. Keep your exported files private.
 
+## Saving and recovery
+
+| State | What to do |
+|---|---|
+| Entry save failed | Keep the form open and use **Retry saving** after storage is available. Copy unsaved field values elsewhere before closing the form. |
+| Notes save failed | Keep the page open. **Download Backup** preserves the current journal and notes; retry saving when storage is available. |
+| Recovery-copy warning | The primary journal saved, but the IndexedDB mirror did not. Download a backup and retry; the older mirror is not the latest saved journal. |
+| Another tab changed the journal | Preserve any unsaved fields or notes first. **Reload latest** asks for confirmation and discards this page's unsaved edits. It does not merge the two pages. |
+| Startup recovery failed | Avoid clearing browser storage. Keep any available backup files; **Retry recovery** reloads with confirmation, or use Settings to restore a supported backup. |
+| Backup read/import failed | Keep the selected file. When storage is available, select it again. If the journal changed during reading, review those changes before choosing to replace them. |
+
+**Download Backup exports the journal and notes, not an unsaved New/Edit form.**
+Cancel, Escape and closing that form retain their existing discard behavior.
+Do not use Refresh App or reload as a substitute for preserving an unsaved form.
+Verify a downloaded JSON file is present before relying on it for recovery.
+Manual native exports and supported legacy imports retain their formats; current
+Auto Backup envelopes also require a valid stored payload digest.
+
+For maintainers, write ownership is intentionally narrow:
+
+| Owner | Responsibility |
+|---|---|
+| `assistant-inbox-core.js` | Serializes primary journal data and delivery receipts together; accepted encrypted delivery writes through the core. |
+| `src/app.jsx` `writeJournal` | Checks recovery/readiness and expected primary snapshots for UI saves, imports and automatic restores; explicit editor saves/deletes additionally coordinate with cooperating editors through a Web Lock. |
+| `src/app.jsx` `mirrorCollection` / `idbSet` | Queues recovery-mirror writes after primary saves and skips a snapshot that is already stale when its database opens. A failed mirror is reported separately. |
+| `auto-backup.js` | Manages selected external-folder copies and verifies restore envelopes; its adapter applies supported data through the app's primary write path. |
+| `sw.js` | Caches the app shell, not the journal. Manual refresh preserves the healthy shell until installation succeeds. |
+
+Notes, delivery and imports do not share an atomic global editor lock. Keep the
+snapshot guards and receipt cohort together when changing any write path.
+A code rollback does not roll browser data back: preserve private JSON exports
+before switching local test releases, and validate restoration with synthetic
+fixtures before relying on an older release. Never clear journal storage or
+remove the only healthy offline shell merely to reverse a code change.
+
 ## Local regression checks
 
 Run the storage/delivery and offline/update handler checks with Node 20+:
@@ -94,6 +129,8 @@ node tests/write-contention-ui.test.cjs
 node tests/restore-status-ui.test.cjs
 node tests/keyboard-modal-ui.test.cjs
 node tests/import-order-ui.test.cjs
+node tests/import-read-failure-ui.test.cjs
+node tests/storage-event-read-ui.test.cjs
 node tests/text-reflow-ui.test.cjs
 ```
 
@@ -136,7 +173,7 @@ Restore confirmation stays visible if a later folder-metadata refresh fails.
 
 Custom modal sheets move focus to their heading, contain Tab/Shift+Tab, keep the
 background inert and return focus on close. A native Auto Backup child dialog
-keeps its own Escape behavior. The keyboard check uses 320px and 390px viewports;
+keeps its own Escape behavior. The keyboard check uses 280px, 320px and 390px viewports;
 it is not a physical iPhone or assistive-technology certification.
 
 `tests/prior-release-ui.test.cjs` is a separate release-transition check. Set
