@@ -667,6 +667,9 @@ function CoffeeLog() {
   const settingsSheet = useRef(null),
     formSheet = useRef(null),
     modalOpener = useRef(null);
+  const importSequence = useRef(0),
+    importView = useRef(data);
+  importView.current = data;
   const editorView = useRef(null);
   editorView.current = {
     form,
@@ -925,7 +928,29 @@ function CoffeeLog() {
   const handleImportFile = e => {
     const file = e.target.files[0];
     if (!file) return;
+    const sequence = ++importSequence.current,
+      selectedView = importView.current;
+    let selectedPrimary;
+    try {
+      selectedPrimary = localStorage.getItem(STORAGE_KEY);
+    } catch {
+      setImportMsg({
+        type: "error",
+        text: "Could not read the current journal. Nothing was imported. Keep your backup file and select it again when browser storage is available."
+      });
+      e.target.value = "";
+      return;
+    }
     importData(file, (newData, receipts) => {
+      if (sequence !== importSequence.current) return;
+      if (localStorage.getItem(STORAGE_KEY) !== selectedPrimary || importView.current !== selectedView) {
+        setImportMsg({
+          type: "error",
+          text: "Your journal changed while the backup was being read. Nothing was imported. Review your changes, then select the backup again if you still want to replace them."
+        });
+        e.target.value = "";
+        return;
+      }
       try {
         writeJournal(newData, receipts, true);
       } catch (error) {
@@ -943,6 +968,7 @@ function CoffeeLog() {
       });
       e.target.value = "";
     }, errMsg => {
+      if (sequence !== importSequence.current) return;
       setImportMsg({
         type: "error",
         text: errMsg

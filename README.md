@@ -93,6 +93,8 @@ node tests/storage-consistency-ui.test.cjs
 node tests/write-contention-ui.test.cjs
 node tests/restore-status-ui.test.cjs
 node tests/keyboard-modal-ui.test.cjs
+node tests/import-order-ui.test.cjs
+node tests/text-reflow-ui.test.cjs
 ```
 
 `PLAYWRIGHT_MODULE` can point to an installed Playwright module and `CHROMIUM_PATH`
@@ -143,3 +145,9 @@ it is not a physical iPhone or assistive-technology certification.
 containing its commit and file hashes. It serves those whole files, then current
 files, on one local origin; it never accesses the live app or rewrites worker
 source. The review release matrix records the archive setup and observed hashes.
+
+Native JSON import keeps the newest selected file. If the journal changes while
+a selected file is being read, it asks you to review and select the file again;
+it does not replace intervening changes. The text reflow check doubles computed
+CSS font sizes in Settings and New/Edit entry sheets, including failed-save
+draft retention and keyboard retry. It is distinct from browser zoom or OS Dynamic Type.
