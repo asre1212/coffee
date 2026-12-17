@@ -5,77 +5,6 @@ const {
   useLayoutEffect,
   useRef
 } = React;
-// Diagram values are metric only; the saved label is never rewritten.
-function elevationMetric(raw) {
-  const text = String(raw == null ? "" : raw).trim();
-  const number = '(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]+)?';
-  const match = text.match(new RegExp('^(' + number + ')(?:\\s*[–—-]\\s*(' + number + '))?\\s*(?:m|masl|m asl)?$', 'i'));
-  if (!match) return null;
-  const low = Number(match[1].replaceAll(',', '')),
-    high = match[2] ? Number(match[2].replaceAll(',', '')) : low;
-  return Number.isFinite(low) && Number.isFinite(high) && low <= high ? {
-    low,
-    high,
-    inDomain: low >= 0 && high <= 4000
-  } : null;
-}
-function ElevationSketch({
-  raw
-}) {
-  const value = elevationMetric(raw),
-    marked = value?.inDomain;
-  const y = altitude => 84 - altitude / 4000 * 68;
-  const label = !value ? raw ? `Elevation unmarked: ${raw}. Metric value not recognized.` : 'Elevation not recorded.' : !marked ? `Elevation ${raw}; outside diagram scale of 0 to 4000 metres.` : value.low === value.high ? `${value.low} metres above sea level` : `${value.low} to ${value.high} metres above sea level`;
-  return /*#__PURE__*/React.createElement("figure", {
-    className: "elevation-sketch",
-    "aria-label": `${label}${raw != null && String(raw).trim() ? ` Recorded: ${raw}` : ""}`
-  }, /*#__PURE__*/React.createElement("svg", {
-    viewBox: "0 0 190 105",
-    role: "img",
-    "aria-label": `${label}${raw != null && String(raw).trim() ? ` Recorded: ${raw}` : ""}`
-  }, /*#__PURE__*/React.createElement("path", {
-    d: "M8 84 Q25 65 44 73 L77 30 L94 51 L118 10 L156 67 Q170 61 182 84 Z",
-    fill: "#eee5d3",
-    stroke: "#756246"
-  }), [0, 1000, 2000, 3000, 4000].map(n => /*#__PURE__*/React.createElement("g", {
-    key: n
-  }, /*#__PURE__*/React.createElement("path", {
-    d: `M8 ${y(n)} H155`,
-    stroke: "#756246",
-    strokeDasharray: "2 4",
-    opacity: ".45"
-  }), /*#__PURE__*/React.createElement("text", {
-    x: "158",
-    y: y(n) + 3,
-    fontSize: "8"
-  }, n))), marked && (value.low === value.high ? /*#__PURE__*/React.createElement("g", {
-    transform: `translate(105 ${y(value.low)})`
-  }, /*#__PURE__*/React.createElement("ellipse", {
-    rx: "7",
-    ry: "5",
-    fill: "#503d2c"
-  }), /*#__PURE__*/React.createElement("path", {
-    d: "M-4 2 Q0 -3 4 -2",
-    fill: "none",
-    stroke: "#fff"
-  })) : /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("rect", {
-    x: "98",
-    y: y(value.high),
-    width: "14",
-    height: y(value.low) - y(value.high),
-    fill: "#997649",
-    opacity: ".4"
-  }), /*#__PURE__*/React.createElement("path", {
-    d: `M94 ${y(value.high)} H116 M105 ${y(value.high)} V${y(value.low)} M94 ${y(value.low)} H116`,
-    fill: "none",
-    stroke: "#503d2c",
-    strokeWidth: "2"
-  }))), /*#__PURE__*/React.createElement("text", {
-    x: "8",
-    y: "101",
-    fontSize: "9"
-  }, "METRES ABOVE SEA LEVEL")), /*#__PURE__*/React.createElement("figcaption", null, label));
-}
 const ratingText = r => typeof r === "number" ? r.toFixed(2) : "Unrated";
 const STORAGE_KEY = "coffee-gazette-data-v3";
 const BREW_METHODS = [{
@@ -696,9 +625,7 @@ function AllBeansCard({
     className: "origin-method-badge"
   }, bean.method), /*#__PURE__*/React.createElement("span", {
     className: "origin-method-badge"
-  }, bean.roast), extraTags), /*#__PURE__*/React.createElement(ElevationSketch, {
-    raw: bean.altitude
-  })), /*#__PURE__*/React.createElement("div", {
+  }, bean.roast), extraTags)), /*#__PURE__*/React.createElement("div", {
     className: "origin-bean-right"
   }, right));
 }
@@ -1566,9 +1493,7 @@ function CoffeeLog() {
     className: "country-display-chip"
   }, c)), bean.altitude && bean.altitude.trim() && /*#__PURE__*/React.createElement("span", {
     className: "country-display-chip masl-chip"
-  }, "\u25B2 ", bean.altitude.trim())), /*#__PURE__*/React.createElement(ElevationSketch, {
-    raw: bean.altitude
-  }), bean.instructions ? /*#__PURE__*/React.createElement("div", {
+  }, "\u25B2 ", bean.altitude.trim())), bean.instructions ? /*#__PURE__*/React.createElement("div", {
     className: "instructions-preview"
   }, bean.instructions) : null)))), /*#__PURE__*/React.createElement("div", {
     className: "notes-section"
