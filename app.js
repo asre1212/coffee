@@ -5,77 +5,6 @@ const {
   useLayoutEffect,
   useRef
 } = React;
-// Exact approved assets only: no discovery, remote URLs or inferred bean names.
-const APPROVED_BEAN_IMAGES = [];
-const imageIdentity = value => String(value || "").normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
-function imageRoaster(value) {
-  const key = imageIdentity(value);
-  return key === "prodigal son" ? "prodigal" : key === "onyx" ? "onyx coffee lab" : key;
-}
-function beanImage(bean, failed = [], catalog = APPROVED_BEAN_IMAGES) {
-  const local = typeof bean.photo === "string" && /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/=\s]+$/i.test(bean.photo) ? bean.photo : null;
-  if (local && !failed.includes(local)) return {
-    src: local,
-    label: "Your saved photo",
-    kind: "photo"
-  };
-  const roaster = imageRoaster(bean.roaster),
-    name = imageIdentity(bean.name);
-  const exact = catalog.find(item => name && imageRoaster(item.roaster) === roaster && imageIdentity(item.name) === name && /^\.\/assets\/[a-z0-9/_-]+\.(?:png|jpg|jpeg|webp|svg)$/i.test(item.src) && !item.src.includes("..") && item.credit && item.approval && !failed.includes(item.src));
-  if (exact) return {
-    src: exact.src,
-    label: exact.credit,
-    kind: "approved"
-  };
-  if (roaster === "onyx coffee lab" || roaster === "prodigal") return {
-    kind: "illustration",
-    label: `Illustration — ${roaster === "prodigal" ? "Prodigal" : "Onyx Coffee Lab"} roaster fallback`
-  };
-  return null;
-}
-function BeanDetailImage({
-  bean
-}) {
-  const [failed, setFailed] = useState([]),
-    media = beanImage(bean, failed);
-  if (!media) return null;
-  return /*#__PURE__*/React.createElement("figure", {
-    className: "bean-detail-image"
-  }, media.src ? /*#__PURE__*/React.createElement("img", {
-    src: media.src,
-    alt: `${bean.name} — ${media.label}`,
-    onError: () => setFailed(previous => [...previous, media.src])
-  }) : /*#__PURE__*/React.createElement("svg", {
-    viewBox: "0 0 100 125",
-    role: "img",
-    "aria-label": "Original neutral coffee bag and beans illustration, not an exact product photo"
-  }, /*#__PURE__*/React.createElement("rect", {
-    width: "100",
-    height: "125",
-    fill: "#f1ede3"
-  }), /*#__PURE__*/React.createElement("path", {
-    d: "M27 21 L70 21 L76 105 Q50 112 23 105 Z",
-    fill: "#d4c5a8",
-    stroke: "#71654d",
-    strokeWidth: "2"
-  }), /*#__PURE__*/React.createElement("path", {
-    d: "M27 28 H70 M26 36 H71",
-    stroke: "#71654d",
-    fill: "none"
-  }), /*#__PURE__*/React.createElement("ellipse", {
-    cx: "49",
-    cy: "70",
-    rx: "12",
-    ry: "17",
-    fill: "#66503b",
-    transform: "rotate(25 49 70)"
-  }), /*#__PURE__*/React.createElement("path", {
-    d: "M53 56 Q40 69 45 83",
-    stroke: "#e9dfce",
-    strokeWidth: "2",
-    fill: "none"
-  })), /*#__PURE__*/React.createElement("figcaption", null, media.label));
-}
 const ratingText = r => typeof r === "number" ? r.toFixed(2) : "Unrated";
 const STORAGE_KEY = "coffee-gazette-data-v3";
 const BREW_METHODS = [{
@@ -1413,10 +1342,7 @@ function CoffeeLog() {
     onClick: () => setDetailId(null)
   }, "\u2190 Back to ", methodLabel(activeTab))), /*#__PURE__*/React.createElement("div", {
     className: "detail-hero"
-  }, /*#__PURE__*/React.createElement(BeanDetailImage, {
-    key: detailBean.id,
-    bean: detailBean
-  }), /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("div", {
     className: "detail-roast-label"
   }, detailBean.roast.toUpperCase(), " ROAST"), /*#__PURE__*/React.createElement("div", {
     className: "detail-bean-name"
