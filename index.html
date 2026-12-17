@@ -1181,6 +1181,26 @@
     .search-clear:hover, .search-clear:active { color: #CC0000; }
     .settings-stat.backup-warn { color: #B45309; font-weight: 600; }
     .btn-settings-action:disabled { opacity: 0.5; cursor: default; }
+    .elevation-sketch { margin: 10px 0; display:flex; gap:12px; align-items:center; }
+    .elevation-sketch svg { width:112px; flex:none; display:block; }
+    .elevation-sketch figcaption { font-size:.75rem; line-height:1.4; overflow-wrap:anywhere; }
+    .bean-card { display:flow-root; }
+    .bean-card-header,.detail-rating-row { flex-wrap:wrap; gap:8px; }
+    .detail-hero,.detail-instructions-section { min-width:0; }
+    .bean-name,.detail-bean-name,.detail-instructions-text { overflow-wrap:anywhere; }
+    @media(min-width:37.5rem) {
+      .app { max-width:1120px; padding-left:max(24px, env(safe-area-inset-left)); padding-right:max(24px, env(safe-area-inset-right)); }
+      .roast-group { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; }
+      .roast-group-header { grid-column:1/-1; }
+      .bean-card { min-width:0; padding:20px 16px; }
+
+      .detail-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 32px; align-items:start; }
+      .detail-back { grid-column:1/-1; }
+      .detail-hero { grid-column:1; grid-row:2/4; }
+      .detail-instructions-section { grid-column:2; grid-row:2; }
+      .detail-actions { grid-column:2; }
+      .modal-sheet { width:min(100%,640px); margin-inline:auto; }
+    }
   </style>
 
 <link rel="stylesheet" href="assistant-inbox.css?v=1">
