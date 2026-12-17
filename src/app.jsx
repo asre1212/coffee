@@ -1,27 +1,4 @@
     const { useState, useEffect, useLayoutEffect, useRef } = React;
-    // Diagram values are metric only; the saved label is never rewritten.
-    function elevationMetric(raw) {
-      const text = String(raw == null ? "" : raw).trim();
-      const number = '(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]+)?';
-      const match = text.match(new RegExp('^(' + number + ')(?:\\s*[–—-]\\s*(' + number + '))?\\s*(?:m|masl|m asl)?$', 'i'));
-      if (!match) return null;
-      const low = Number(match[1].replaceAll(',', '')), high = match[2] ? Number(match[2].replaceAll(',', '')) : low;
-      return Number.isFinite(low) && Number.isFinite(high) && low <= high ? {low, high, inDomain: low >= 0 && high <= 4000} : null;
-    }
-    function ElevationSketch({raw}) {
-      const value = elevationMetric(raw), marked = value?.inDomain;
-      const y = altitude => 84 - altitude / 4000 * 68;
-      const label = !value ? (raw ? `Elevation unmarked: ${raw}. Metric value not recognized.` : 'Elevation not recorded.') : !marked ? `Elevation ${raw}; outside diagram scale of 0 to 4000 metres.` : value.low === value.high ? `${value.low} metres above sea level` : `${value.low} to ${value.high} metres above sea level`;
-      return <figure className="elevation-sketch" aria-label={`${label}${raw != null && String(raw).trim() ? ` Recorded: ${raw}` : ""}`}>
-        <svg viewBox="0 0 190 105" role="img" aria-label={`${label}${raw != null && String(raw).trim() ? ` Recorded: ${raw}` : ""}`}>
-          <path d="M8 84 Q25 65 44 73 L77 30 L94 51 L118 10 L156 67 Q170 61 182 84 Z" fill="#eee5d3" stroke="#756246"/>
-          {[0,1000,2000,3000,4000].map(n=><g key={n}><path d={`M8 ${y(n)} H155`} stroke="#756246" strokeDasharray="2 4" opacity=".45"/><text x="158" y={y(n)+3} fontSize="8">{n}</text></g>)}
-          {marked && (value.low === value.high ? <g transform={`translate(105 ${y(value.low)})`}><ellipse rx="7" ry="5" fill="#503d2c"/><path d="M-4 2 Q0 -3 4 -2" fill="none" stroke="#fff"/></g> : <g><rect x="98" y={y(value.high)} width="14" height={y(value.low)-y(value.high)} fill="#997649" opacity=".4"/><path d={`M94 ${y(value.high)} H116 M105 ${y(value.high)} V${y(value.low)} M94 ${y(value.low)} H116`} fill="none" stroke="#503d2c" strokeWidth="2"/></g>)}
-          <text x="8" y="101" fontSize="9">METRES ABOVE SEA LEVEL</text>
-        </svg>
-        <figcaption>{label}</figcaption>
-      </figure>;
-    }
     const ratingText = r => typeof r === "number" ? r.toFixed(2) : "Unrated";
 
     const STORAGE_KEY = "coffee-gazette-data-v3";
@@ -550,7 +527,6 @@
               <span className="origin-method-badge">{bean.roast}</span>
               {extraTags}
             </div>
-            <ElevationSketch raw={bean.altitude} />
           </div>
           <div className="origin-bean-right">{right}</div>
         </div>
@@ -1329,7 +1305,6 @@
                             )}
                           </div>
                         )}
-                        <ElevationSketch raw={bean.altitude} />
                         {bean.instructions ? (
                           <div className="instructions-preview">{bean.instructions}</div>
                         ) : null}
