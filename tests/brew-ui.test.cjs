@@ -1,0 +1,108 @@
+// Synthetic data only. Test the compiled app through its public entry point.
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises'), http = require('node:http'), path = require('node:path');
+const server = http.createServer(async(req,res) => {
+  const name = new URL(req.url,'http://localhost').pathname.slice(1) || 'index.html';
+  if (name.includes('..')) return res.writeHead(400).end();
+  try {
+    const bytes = await fs.readFile(path.join(__dirname,'..',name));
+    res.setHeader('Content-Type',name.endsWith('.js')?'application/javascript':name.endsWith('.html')?'text/html':'text/css');
+    res.end(bytes);
+  } catch { res.writeHead(404).end(); }
+});
+(async () => {
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox']});
+  try {
+    const p = await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce',serviceWorkers:'block'});
+    const errors = [];
+    p.on('pageerror',e=>errors.push(e.message));
+    await p.route('https://fonts.**',r=>r.abort());
+    const recipe = 'Grind: 4.33, 19g, 201F water.\n280g water by 1 min 40 sec, drain at 2 min 15 sec.\nSweet and bright.';
+    const beans = ['Halo Beriti','Las Nubes','Kivu','Alto Verde','Serra Azul','San José'].map((name,i)=>({
+      id:'example'+i, name, roaster:['Daybreak','Northline','Morrow'][i%3],
+      countries:[['Ethiopia','Colombia','Rwanda','Peru','Brazil','Guatemala'][i]],
+      roast:'light', rating:4.75-i/10, altitude:'1950', caffeine:'caffeine', instructions:i?'Bloom with 50 g. Add another 200 g.':recipe
+    }));
+    await p.addInitScript(beans=>{
+      const data = {beans:[],espresso:[],pourover:beans,frenchpress:[],notes:''};
+      localStorage.setItem('coffee-gazette-data-v3',JSON.stringify({format:'assistant-local-collection',version:1,data,receipts:[]}));
+    },beans);
+    await p.goto('http://127.0.0.1:'+server.address().port+'/');
+    const click = name=>p.getByRole('button',{name,exact:true}).click();
+    const shot = async name=>{ if(process.env.BREW_SHOTS) await p.screenshot({path:path.join(process.env.BREW_SHOTS,name+'.png')}); };
+    const journal = ()=>p.evaluate(()=>localStorage.getItem('coffee-gazette-data-v3'));
+    await click('▲ Pour Over');
+    const cards = p.locator('.bean-card');
+    await cards.first().waitFor();
+    const before = await journal();
+    await shot('list');
+    await cards.first().click();
+    assert.equal(await p.locator('.detail-instructions-text').textContent(),recipe);
+    assert.equal(await p.evaluate(()=>document.activeElement.tagName),'H1');
+    await shot('recipe');
+    const fit = async()=>assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('.recipe-content,.recipe-top,.recipe-bottom,.running,.brew-modal,.timer-controls,.clock-face,html')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className)),[]);
+    for (const [width,height] of [[320,568],[890,626],[626,890],[390,844]]) {
+      await p.setViewportSize({width,height});
+      await fit();
+      await shot('sheet-'+width);
+      await click('Larger recipe text');
+      await fit();
+      await click('Larger recipe text');
+    }
+    await p.clock.install({time:new Date('2025-01-01T00:00:00Z')});
+    await p.clock.pauseAt(new Date('2025-01-01T00:01:00Z'));
+    const check = async(stage,time)=>{
+      assert.equal(await p.getByRole('status').textContent(),stage);
+      assert.equal(await p.getByRole('timer').textContent(),time);
+    };
+    await click('Start timer');
+    await check('Get ready','2');
+    await shot('ready');
+    await p.clock.fastForward(1000); await check('Get ready','1');
+    await p.clock.fastForward(1000); await check('Pour','1:40');
+    await p.clock.fastForward(30000); await check('Pour','1:10');
+    await shot('pour');
+    await click('Pause');
+    await p.clock.fastForward(20000); await check('Paused · Pour','1:10');
+    await click('Resume');
+    await p.clock.fastForward(70000); await check('Done pouring','0:35');
+    assert.equal(await p.locator('.draining h2').evaluate(e=>getComputedStyle(e).animationName),'none');
+    await shot('drain');
+    for (const [width,height] of [[320,568],[890,626],[626,890],[390,844]]) {
+      await p.setViewportSize({width,height}); await fit(); await shot('timer-'+width);
+      await p.evaluate(()=>document.documentElement.style.fontSize='200%'); await fit();
+      await p.evaluate(()=>document.documentElement.style.fontSize='');
+    }
+    await p.clock.fastForward(35000); await check('Brew complete','2:15');
+    await shot('complete');
+    await click('Restart'); await check('Get ready','2');
+    await p.clock.setSystemTime(new Date('2025-01-01T00:05:24Z'));
+    await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await check('Done pouring','0:30');
+    await click('Cancel');
+    assert.equal(await p.locator('dialog[open]').count(),0);
+    await click('← Back to Pour Over'); await cards.nth(1).click();
+    await click('Set timer');
+    for (const [name,value] of [['grams','300'],['pour','1:00'],['drain','0:40']]) await p.locator('[name='+name+']').fill(value);
+    await click('Start timer'); await p.getByRole('alert').waitFor();
+    await p.locator('[name=drain]').fill('2:00'); await click('Start timer');
+    await check('Get ready','2');
+    await p.keyboard.press('Escape');
+    await p.locator('dialog').waitFor({state:'detached'});
+    assert.equal(await journal(),before);
+    await click('← Back to Pour Over');
+    await click('+ Log New Bean');
+    await p.getByLabel('Bean Name',{exact:true}).fill('Synthetic timed coffee');
+    await p.locator('#field-instructions').fill(recipe);
+    assert.match(await p.locator('.timer-preview').innerText(),/280 g by 1:40 · Drain by 2:15/);
+    await click('Log Bean');
+    await p.locator('.bean-card').filter({hasText:'Synthetic timed coffee'}).click();
+    await click('Start timer');
+    await check('Get ready','2');
+    await click('Cancel');
+    assert.deepEqual(errors,[]);
+    console.log('Read-only selection, layouts, countdown, pause, restart, resume after missed ticks, manual fallback and cancel passed.');
+  } finally { await browser.close(); server.close(); }
+})().catch(e=>{console.error(e);server.close();process.exitCode=1;});
