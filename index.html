@@ -1281,7 +1281,7 @@
     .clock-face strong { font:bold min(26vw,20vh,9rem)/1.12 Inter,sans-serif; letter-spacing:-.05em }
     .clock-face progress { accent-color:#f8c48d; width:min(90%,360px); height:12px }
     .timer-controls { padding-bottom:max(24px,env(safe-area-inset-bottom)) }
-    .timer-controls h3 { font:700 clamp(3rem,14vw,5rem)/1 Georgia,serif }
+    .timer-controls h3 { font:700 clamp(3rem,14vw,5rem)/1 Georgia,serif; font-variant-numeric:tabular-nums }
     .timer-controls .brew-buttons { margin-top:12px; width:min(100%,500px) }
     .plan { max-width:480px; margin:auto; align-items:stretch; min-height:100% }
     .plan input { display:block; width:100%; padding:12px; font:inherit; border:1px solid #977b6b; border-radius:10px; margin-top:4px }
@@ -1377,7 +1377,7 @@
 
   <script src="vendor/react.production.min.js"></script>
   <script src="vendor/react-dom.production.min.js"></script>
-  <script src="auto-backup.js"></script><script src="app.js?v=4.4.0"></script>
+  <script src="auto-backup.js"></script><script src="app.js?v=4.5.0"></script>
   <script>
     if ("serviceWorker" in navigator && location.protocol !== "file:") {
       window.addEventListener("load", function () {

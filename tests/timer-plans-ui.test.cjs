@@ -44,7 +44,7 @@ const server = http.createServer(async(req,res) => {
     await click(name);
     await p.locator('.running').waitFor();
     assert.equal(await p.locator('.plan').count(),0);
-    assert.equal(await p.locator('.timer-controls h3').innerText(),water+' g');
+    assert.equal(await p.locator('.water-goal b:first-child').innerText(),water+' g');
     assert.equal(await p.getByRole('timer').innerText(),'2');
     await click('Cancel');
   };
