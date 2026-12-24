@@ -191,8 +191,9 @@ draft retention and keyboard retry. It is distinct from browser zoom or OS Dynam
 
 ## Recipe sheet and timer
 
-Select a coffee and use Start timer at the top, or use Timer beside any
-coffee in the list, Origin or Altitude. Missing or ambiguous instructions open
+Select a Pour Over coffee and use Start timer at the top, or use Timer beside a
+Pour Over entry in the list, Origin or Altitude. Espresso and French Press keep
+their recipes and any saved plans without showing timer controls. Missing or ambiguous instructions open
 manual setup. Aa enlarges the instructions. Edit opens the existing
 entry form. For an automatic timer, use a single water target and two times
 measured from brew start, for example: “Grind: 16 clicks, coffee 18 g, 94°C,

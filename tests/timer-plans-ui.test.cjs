@@ -64,23 +64,64 @@ const server = http.createServer(async(req,res) => {
   records[1].id = 'shared-log';
   records[2].id = 'duplicate';
   const linked = {id:'shared-log',beanId:'shared',instructions:recipe,roast:'light'};
-  await upload({beans:[{id:'shared',name:'Las Nubes',roaster:'Northline',countries:['Colombia'],altitude:'1950'}],espresso:records,pourover:[linked],frenchpress:[],notes:'Keep notebook'});
+  const legacy = {water:345,pour:95,drain:130,source:'old-source'};
+  linked.brewTimer = {version:1,manual:legacy};
+  await upload({beans:[{id:'shared',name:'Las Nubes',roaster:'Northline',countries:['Colombia'],altitude:'1950'}],pourover:records,espresso:[linked],frenchpress:[linked],notes:'Keep notebook'});
   const checkLinked = async water=>{
     const journal = await snapshot();
-    assert.equal(journal.espresso[1].beanId,journal.pourover[0].beanId);
-    assert.equal(journal.espresso[1].id,journal.pourover[0].id);
-    assert.equal(journal.espresso[1].brewTimer.manual.water,water);
-    assert.equal(journal.pourover[0].brewTimer.automatic.water,280);
-    assert.equal(journal.pourover[0].brewTimer.manual,undefined);
-    assert.equal(journal.pourover[0].instructions,recipe);
+    assert.equal(journal.pourover[1].beanId,journal.espresso[0].beanId);
+    assert.equal(journal.pourover[1].id,journal.espresso[0].id);
+    assert.equal(journal.pourover[1].brewTimer.manual.water,water);
+    assert.equal(journal.espresso[0].brewTimer.automatic.water,280);
+    for (const key of ['espresso','frenchpress']) {
+      assert.deepEqual(journal[key][0].brewTimer.manual,legacy);
+      assert.equal(journal[key][0].instructions,recipe);
+    }
+    assert.equal(journal.espresso[0].instructions,recipe);
+    for (const name of ['◉ Espresso','▤ French Press']) {
+      await click(name);
+      await noTimer();
+    }
     await click('▲ Pour Over');
-    await direct('Timer for Las Nubes',280);
-    await click('◉ Espresso');
     await direct('Timer for Las Nubes',water);
   };
+  const noTimer = async () => {
+    assert.equal(await p.locator('.timer-shortcut,.timer-preview,.timer-launch,.custom-timer,.brew-modal,[role=timer]').count(),0);
+  };
   const data = await snapshot();
-  assert.equal(new Set(data.espresso.map(x=>x.id)).size,5);
-  assert.equal(data.espresso[0].brewTimer.automatic.pour,100);
+  for (const [width,height] of [[320,568],[890,626]]) {
+    await p.setViewportSize({width,height});
+    for (const [tab,label] of [['◉ Espresso','Espresso'],['▤ French Press','French Press']]) {
+      await click(tab);
+      await noTimer();
+      await p.getByLabel('Search beans').fill('Nubes');
+      await noTimer();
+      await bean('Las Nubes');
+      await noTimer();
+      assert.equal(await p.locator('.detail-instructions-text').innerText(),recipe);
+      await click('Edit Entry');
+      await p.locator('#field-instructions').waitFor();
+      await noTimer();
+      await click('Cancel');
+      await click(tab);
+      await click('+ Log New Bean');
+      await p.locator('#field-instructions').fill(recipe);
+      await noTimer();
+      await click('Cancel');
+      for (const view of ['⊕ Origin','▲ Altitude']) {
+        await click(view);
+        const cards = p.locator('.origin-bean-card').filter({hasText:'Las Nubes'});
+        assert.equal(await cards.count(),3);
+        assert.equal(await cards.locator('.timer-shortcut').count(),1);
+        assert.equal(await cards.filter({hasText:'Pour Over'}).locator('.timer-shortcut').count(),1);
+        await click('← Back to '+label);
+      }
+    }
+  }
+  assert.deepEqual(await snapshot(),data);
+  await click('▲ Pour Over');
+  assert.equal(new Set(data.pourover.map(x=>x.id)).size,5);
+  assert.equal(data.pourover[0].brewTimer.automatic.pour,100);
   await direct('Timer for Halo Beriti',280);
   await click('Timer for Kivu');
   assert.equal(await p.locator('[name=grams]').inputValue(),'300');
@@ -95,10 +136,10 @@ const server = http.createServer(async(req,res) => {
   await click('Save & start');
   await p.locator('.running').waitFor();
   await click('Cancel');
-  assert.equal((await snapshot()).espresso[1].brewTimer.manual.drain,150);
-  assert.equal((await snapshot()).espresso[1].instructions,records[1].instructions);
+  assert.equal((await snapshot()).pourover[1].brewTimer.manual.drain,150);
+  assert.equal((await snapshot()).pourover[1].instructions,records[1].instructions);
   await direct('Timer for Las Nubes',310);
-  await p.close(); await context.setOffline(true); await open();
+  await p.close(); await context.setOffline(true); await open(); await noTimer(); await click('▲ Pour Over');
   await direct('Timer for Las Nubes',310);
   await direct('Timer for Halo Beriti',280);
   await checkLinked(310);
@@ -111,13 +152,13 @@ const server = http.createServer(async(req,res) => {
   await click('Save');
   await p.locator('.plan').waitFor({state:'detached'});
   await direct('Start timer',320);
-  await click('← Back to Espresso');
+  await click('← Back to Pour Over');
   await settings();
   const download=p.waitForEvent('download');
   await click('↓ Download Backup');
   const backup=JSON.parse(await fs.readFile(await (await download).path(),'utf8'));
-  assert.equal(backup.espresso[1].brewTimer.manual.water,320);
-  assert.equal(backup.espresso[0].brewTimer.automatic.drain,135);
+  assert.equal(backup.pourover[1].brewTimer.manual.water,320);
+  assert.equal(backup.pourover[0].brewTimer.automatic.drain,135);
   await click('Close settings');
   const editInstructions = async text=>{
     await click('Edit Entry');
@@ -139,12 +180,12 @@ const server = http.createServer(async(req,res) => {
   await click('Cancel');
   await click('Delete'); await click('Tap again to delete');
   await p.getByRole('button',{name:'Timer for Las Nubes'}).waitFor({state:'detached'});
-  assert.equal((await snapshot()).espresso.length,4);
-  assert.equal((await snapshot()).pourover[0].brewTimer.automatic.water,280);
+  assert.equal((await snapshot()).pourover.length,4);
+  assert.equal((await snapshot()).espresso[0].brewTimer.automatic.water,280);
   await settings(); await upload(backup);
   await checkLinked(320);
   await direct('Timer for Las Nubes',320);
-  await p.reload();
+  await p.reload(); await click('▲ Pour Over');
   await direct('Timer for Las Nubes',320);
   assert.equal((await snapshot()).notes,'Keep notebook');
   // Exercise the auto-backup file reader with a portable envelope.
@@ -153,7 +194,7 @@ const server = http.createServer(async(req,res) => {
   const envelope = {format:'local-auto-backup',version:1,app:'coffee-gazette',
     savedAt:new Date().toISOString(),seq:1,folderToken:'synthetic-folder',digest,data:recovered};
   await settings();
-  await upload({beans:[],espresso:[],pourover:[],frenchpress:[],notes:'Replacement'});
+  await upload({beans:[],pourover:[],espresso:[],frenchpress:[],notes:'Replacement'});
   await settings(); await click('Auto Backup');
   const panel = p.getByRole('dialog',{name:'Auto Backup',exact:true});
   p.once('dialog',dialog=>dialog.accept());
@@ -176,7 +217,7 @@ const server = http.createServer(async(req,res) => {
       assert(rect.height>=44 && rect.y+rect.height<height);
     }
     await p.evaluate(()=>document.documentElement.style.fontSize='');
-    await click('← Back to Espresso');
+    await click('← Back to Pour Over');
   }
   assert.deepEqual(errors,[]);
   console.log('Plans passed: automatic, manual, duplicate IDs, partial fields, edits, prior values, offline reopen, delete, restore, eight layouts.');

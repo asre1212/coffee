@@ -869,8 +869,11 @@
       return new Set(alternatives).size === 1 ? alternatives[0] : "";
     }
 
+    const supportsTimer = method => method === "pourover";
+
     function TimerShortcut({bean}) {
       const [timer, setTimer] = useState(null);
+      if (!supportsTimer(bean.timerMethod)) return null;
       return <>
         <button type="button" className="timer-shortcut" aria-label={"Timer for " + bean.name}
           onClick={() => setTimer({plan:timerFor(bean).plan})}>Timer</button>
@@ -882,8 +885,9 @@
       const [large, setLarge] = useState(false);
       const [timer, setTimer] = useState(null);
       const instructions = recipeText(bean);
-      const {grind, dose, temp} = readRecipe(instructions);
-      const {plan,previous} = timerFor(bean);
+      const {grind, dose, temp, plan:recipePlan} = readRecipe(instructions);
+      const canTime = supportsTimer(bean.timerMethod);
+      const {plan,previous} = canTime ? timerFor(bean) : {plan:recipePlan};
       const title = useRef(null);
       useLayoutEffect(() => {
         window.scrollTo(0,0);
@@ -906,13 +910,13 @@
               <button aria-label="Larger recipe text" aria-pressed={large} onClick={() => setLarge(!large)}>Aa</button>
               <button aria-label="Edit Entry" onClick={edit}>Edit</button>
             </div>
-            <div className="timer-launch">
+            {canTime && <div className="timer-launch">
               <button type="button" className="primary" onClick={() => setTimer({plan})}
                 aria-describedby="timer-targets">Start timer</button>
               <div id="timer-targets">{plan
                 ? <>{plan.water} g by <b>{brewClock(plan.pour)}</b> · Drain by <b>{brewClock(plan.drain)}</b></>
                 : "Set water and times before starting."}</div>
-            </div>
+            </div>}
             <div className="recipe-heading">
               <h1 ref={title} tabIndex={-1}>{bean.name}</h1>
               <b>{ratingText(bean.rating)}{bean.rating != null && " / 5"}</b>
@@ -926,7 +930,7 @@
             </div>
           </section>
           <section className="recipe-bottom">
-            <button className="custom-timer" onClick={() => setTimer({plan:null,editing:true})}>Edit timer plan</button>
+            {canTime && <button className="custom-timer" onClick={() => setTimer({plan:null,editing:true})}>Edit timer plan</button>}
             {previous && <p className="timer-preview">Instructions changed. Your previous manual plan is available in Edit timer plan.</p>}
             <h2 className="eyebrow">Brew instructions</h2>
             <div className={"detail-instructions-text" + (large ? " larger" : "")}>{instructions || "Choose Edit to add instructions."}</div>
@@ -936,7 +940,7 @@
             </footer>
           </section>
         </article>
-        {timer && <BrewTimer bean={bean} editing={timer.editing} initial={timer.plan} close={() => setTimer(null)} />}
+        {canTime && timer && <BrewTimer bean={bean} editing={timer.editing} initial={timer.plan} close={() => setTimer(null)} />}
       </div>;
     }
 
@@ -1788,7 +1792,7 @@
                 {/* Refresh */}
                 <div className="settings-row">
                   <div className="settings-row-title">Refresh App</div>
-                  <div className="settings-row-desc">Coffee Gazette v4.5.0</div>
+                  <div className="settings-row-desc">Coffee Gazette v4.5.1</div>
                   <div className="settings-row-desc">
                     Fetches the latest version of the app from GitHub. Your saved entries won't be affected — they live in your browser's local storage.
                   </div>
@@ -1965,7 +1969,7 @@
                       value={form.instructions}
                       onChange={(e) => setForm({ ...form, instructions: e.target.value })}
                     />
-                    <TimerPreview entry={form} />
+                    {supportsTimer(activeTab) && <TimerPreview entry={form} />}
                   </div>
                 </div>
 
