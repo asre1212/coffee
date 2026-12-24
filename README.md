@@ -188,3 +188,26 @@ a selected file is being read, it asks you to review and select the file again;
 it does not replace intervening changes. The text reflow check doubles computed
 CSS font sizes in Settings and New/Edit entry sheets, including failed-save
 draft retention and keyboard retry. It is distinct from browser zoom or OS Dynamic Type.
+
+## Recipe sheet and timer
+
+Select a coffee to read it. Aa enlarges the instructions. Edit opens the existing
+entry form. For an automatic timer, use a single water target and two times
+measured from brew start, for example: “Grind: 16 clicks, coffee 18 g, 94°C,
+300 g water by 2:00, drain at 3:00.” Separate facts with commas, sentences or
+new lines. Times may also use seconds or minute and second units. The preview
+in the form and the sheet both read the original text. No storage migration is
+needed. A plain gram weight immediately after the grind is treated as a likely
+dose only with a temperature, distinct water target and matching timing context.
+
+Check the targets before starting. Use Custom timer to override them or Set
+timer for incomplete or multi-pour recipes. Enter total grams and elapsed
+deadlines, not increments. These settings last for one session. After two
+preparation seconds, the countdown runs to the pour deadline, then counts down
+the remaining time to the total drain deadline. Weights are targets, not sensor
+readings. Keep the app open for live cues. Returning from a suspended tab
+recomputes the phase from the device clock. Reloading or closing ends the timer.
+
+Run node tests/brew.test.cjs for the parser and timeline, then run
+node tests/brew-ui.test.cjs with the same Playwright environment as the
+journal tests. Set BREW_SHOTS to a local directory for synthetic screenshots.

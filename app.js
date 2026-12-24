@@ -638,6 +638,320 @@ function AssistantEntries({
     ref: ref
   });
 }
+
+// Derived at read time only. Unknown text always remains available verbatim.
+function brewClock(seconds) {
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+function brewSeconds(value) {
+  const text = value.trim();
+  const clock = /^(\d{1,2}):([0-5]\d)$/.exec(text);
+  const units = /^(?:(\d{1,2})\s*m(?:in(?:ute)?s?)?)?\s*(?:(\d{1,4})\s*s(?:ec(?:ond)?s?)?)?$/i.exec(text);
+  if (units?.[1] && Number(units[2]) >= 60) return null;
+  const parts = clock || units;
+  if (!parts) return null;
+  const total = Number(parts[1] || 0) * 60 + Number(parts[2] || 0);
+  return total > 0 && total <= 5999 ? total : null;
+}
+function brewPlan(grams, pour, drain) {
+  const water = Number(grams);
+  if (!/^\d{1,4}(?:\.\d{1,2})?$/.test(grams) || !(water > 0)) return null;
+  const end = brewSeconds(drain),
+    target = brewSeconds(pour);
+  return target && end > target ? {
+    water,
+    pour: target,
+    drain: end
+  } : null;
+}
+function readRecipe(raw = "") {
+  const text = String(raw || "").toLowerCase().replace(/\s+(?:and\s+)?(?=(?:drain|drawdown|finish|complete|total time)\b)/g, ";").replace(/(\d)\s*min(?:ute)?s?,\s*(?=\d+\s*s)/g, "$1 min ");
+  const lines = text.split(/[,;|\n!]|[.](?!\d)/).map(s => s.trim()).filter(Boolean);
+  const found = {
+    grind: [],
+    dose: [],
+    temp: [],
+    pour: [],
+    drain: []
+  };
+  // Additional pours, relative times and negated instructions need human review.
+  let uncertain = /\b(?:not|never|don.t|after|additional|later|more|minus)\b/.test(text);
+  for (const line of lines) {
+    let m;
+    if (m = /^grind(?:er)?(?: setting)?\s*[:=]?\s*(\d{1,3}(?:\.\d{1,3})?(?: clicks?)?|(?:medium[- ])?(?:fine|coarse)|medium)$/.exec(line)) found.grind.push(m[1]);else if (m = /^(?:(?:dose|coffee)\s*[:=]?\s*)?(\d{1,3}(?:\.\d+)?)\s*g(?:rams?)?(?: (?:coffee|dose|beans))?$/.exec(line)) found.dose.push(m[1]);else if (m = /^(?:water\s*[:=]?\s*)?(\d{2,3}(?:\.\d+)?)\s*°?\s*([fc])(?: water)?$/.exec(line)) found.temp.push(m[1] + "°" + m[2].toUpperCase());else if ((m = /^(?:(pour(?: water)?(?: to)?|water|total water)\s*[:=]?\s*)?(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?(?:\s+(water|total))?\s+(?:by|at)\s+(.+)$/.exec(line)) && (m[1] || m[3])) {
+      found.pour.push([m[2], m[4]]);
+    } else if (m = /^(?:drain(?:age| down)?|drawdown|finish|complete|total(?: brew)? time)\s*(?:by|at|[:=])?\s*(.+)$/.exec(line)) {
+      found.drain.push(m[1]);
+    } else if (/\d\s*(?:g\b|grams?|ml|:|s\b|sec|min|m\b)|\b(?:pour|bloom|add|another|drain|drawdown|plus|instead|skip|or|subtract|extra)\b|\+/.test(line)) uncertain = true;
+  }
+  const one = items => items.length === 1 ? items[0] : null;
+  const pour = one(found.pour),
+    end = one(found.drain);
+  const dose = one(found.dose);
+  // A lone weight is a dose only in the grind / dose / temperature convention.
+  const doseIndex = lines.findIndex(s => /^\d+(?:\.\d+)?\s*g(?:rams?)?$/.test(s));
+  const bare = doseIndex >= 0;
+  if (bare && (!/^grind/.test(lines[doseIndex - 1]) || !one(found.temp) || !one(found.grind) || !pour || Number(dose) <= 0 || Number(dose) >= Number(pour[0]) || Number(dose) > 60)) uncertain = true;
+  const plan = !uncertain && found.dose.length <= 1 && pour && end ? brewPlan(...pour, end) : null;
+  return {
+    grind: one(found.grind),
+    temp: one(found.temp),
+    dose: bare && !plan ? null : dose,
+    plan
+  };
+}
+
+// Use a single absolute timeline. Background tabs can skip arbitrary ticks.
+function brewPhase(plan, ms) {
+  const elapsed = Math.max(0, Math.floor(ms / 1000));
+  if (ms < 0) return {
+    stage: "Get ready",
+    left: Math.ceil(-ms / 1000),
+    elapsed
+  };
+  if (elapsed < plan.pour) return {
+    stage: "Pour",
+    left: plan.pour - elapsed,
+    elapsed
+  };
+  if (elapsed < plan.drain) return {
+    stage: "Done pouring",
+    left: plan.drain - elapsed,
+    elapsed
+  };
+  return {
+    stage: "Brew complete",
+    left: 0,
+    elapsed: plan.drain
+  };
+}
+function BrewTimer({
+  initial,
+  close
+}) {
+  const dialog = useRef(null);
+  const [plan, setPlan] = useState(initial);
+  const [origin, setOrigin] = useState(() => Date.now() + 2000);
+  const [now, setNow] = useState(Date.now);
+  const [paused, setPaused] = useState(null);
+  const [error, setError] = useState("");
+  const phase = plan && brewPhase(plan, (paused ?? now) - origin);
+  const done = phase?.stage === "Brew complete";
+  const draining = phase?.stage === "Done pouring";
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  useEffect(() => {
+    if (!plan || paused !== null || done) return;
+    const tick = () => setNow(Date.now());
+    const id = setInterval(tick, 125);
+    document.addEventListener("visibilitychange", tick);
+    window.addEventListener("pageshow", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+      window.removeEventListener("pageshow", tick);
+    };
+  }, [plan, paused, done]);
+  useEffect(() => {
+    if ((draining || done) && document.visibilityState === "visible") {
+      try {
+        navigator.vibrate?.(done ? [100, 80, 100] : 120);
+      } catch {/* Visual cues remain available. */}
+    }
+  }, [draining, done]);
+  const restart = () => {
+    const stamp = Date.now();
+    setNow(stamp);
+    setOrigin(stamp + 2000);
+    setPaused(null);
+    dialog.current.focus();
+  };
+  const toggle = () => {
+    const stamp = Date.now();
+    if (paused === null) setPaused(stamp);else {
+      setOrigin(origin + stamp - paused);
+      setNow(stamp);
+      setPaused(null);
+    }
+  };
+  const submit = event => {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const next = brewPlan(fields.get("grams").trim(), fields.get("pour"), fields.get("drain"));
+    if (!next) return setError("Enter positive grams and valid times. Drain must finish after pouring. Use m:ss or seconds such as 100s.");
+    setPlan(next);
+    restart();
+  };
+  return /*#__PURE__*/React.createElement("dialog", {
+    className: "brew-modal",
+    ref: dialog,
+    "aria-label": "Brew timer",
+    onCancel: close
+  }, !plan ? /*#__PURE__*/React.createElement("form", {
+    className: "plan",
+    onSubmit: submit
+  }, /*#__PURE__*/React.createElement("h2", null, "Set brew timer"), /*#__PURE__*/React.createElement("p", null, "Use the final water weight and both times from the start of brewing. This won\u2019t change your recipe."), /*#__PURE__*/React.createElement("label", null, "Total water (g)", /*#__PURE__*/React.createElement("input", {
+    name: "grams",
+    required: true,
+    inputMode: "decimal"
+  })), /*#__PURE__*/React.createElement("label", null, "Finish pouring (m:ss)", /*#__PURE__*/React.createElement("input", {
+    name: "pour",
+    required: true,
+    placeholder: "m:ss"
+  })), /*#__PURE__*/React.createElement("label", null, "Finish draining (m:ss)", /*#__PURE__*/React.createElement("input", {
+    name: "drain",
+    required: true,
+    placeholder: "m:ss"
+  })), error && /*#__PURE__*/React.createElement("p", {
+    role: "alert"
+  }, error), /*#__PURE__*/React.createElement("div", {
+    className: "brew-buttons"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: close
+  }, "Cancel"), /*#__PURE__*/React.createElement("button", {
+    className: "primary"
+  }, "Start timer"))) : /*#__PURE__*/React.createElement("div", {
+    className: "running"
+  }, /*#__PURE__*/React.createElement("section", {
+    className: "clock-face" + (draining ? " draining" : "")
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "eyebrow"
+  }, "Coffee Gazette \xA0 / \xA0 Brew timer"), /*#__PURE__*/React.createElement("h2", {
+    role: "status"
+  }, paused !== null ? "Paused · " : "", phase.stage), /*#__PURE__*/React.createElement("strong", {
+    role: "timer"
+  }, phase.stage === "Get ready" ? phase.left : brewClock(done ? plan.drain : phase.left)), /*#__PURE__*/React.createElement("p", null, done ? "Total brew time" : draining ? "Drain time left" : phase.stage === "Pour" ? "Pour time left" : "Seconds to start"), /*#__PURE__*/React.createElement("progress", {
+    "aria-label": "Brew elapsed",
+    value: phase.elapsed,
+    max: plan.drain
+  })), /*#__PURE__*/React.createElement("section", {
+    className: "timer-controls"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "eyebrow"
+  }, "Water target"), /*#__PURE__*/React.createElement("h3", null, plan.water, " g"), /*#__PURE__*/React.createElement("div", null, "Pour by ", /*#__PURE__*/React.createElement("b", null, brewClock(plan.pour)), " \xB7 Drain by ", /*#__PURE__*/React.createElement("b", null, brewClock(plan.drain))), /*#__PURE__*/React.createElement("p", null, "Elapsed \xA0 ", brewClock(phase.elapsed)), /*#__PURE__*/React.createElement("div", {
+    className: "brew-buttons"
+  }, !done && /*#__PURE__*/React.createElement("button", {
+    className: "primary",
+    onClick: toggle
+  }, paused === null ? "Pause" : "Resume"), /*#__PURE__*/React.createElement("button", {
+    onClick: restart
+  }, "Restart"), /*#__PURE__*/React.createElement("button", {
+    onClick: close
+  }, done ? "Close" : "Cancel")))));
+}
+function TimerPreview({
+  text
+}) {
+  const {
+    plan
+  } = readRecipe(text);
+  return /*#__PURE__*/React.createElement("p", {
+    className: "timer-preview",
+    "aria-live": "polite"
+  }, plan ? "Timer ready · " + plan.water + " g by " + brewClock(plan.pour) + " · Drain by " + brewClock(plan.drain) : "For an automatic timer, try “300 g water by 2:00, drain at 3:00”. You can also set times manually.");
+}
+function RecipeSheet({
+  bean,
+  method,
+  entries,
+  select,
+  back,
+  edit,
+  remove,
+  confirmDelete
+}) {
+  const [large, setLarge] = useState(false);
+  const [timer, setTimer] = useState(null);
+  const {
+    grind,
+    dose,
+    temp,
+    plan
+  } = readRecipe(bean.instructions);
+  const title = useRef(null);
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+    title.current.focus({
+      preventScroll: true
+    });
+    title.current.closest(".recipe-top").scrollTop = 0;
+    title.current.closest(".recipe-content").scrollTop = 0;
+    title.current.closest(".recipe-content").querySelector(".recipe-bottom").scrollTop = 0;
+  }, [bean.id]);
+  return /*#__PURE__*/React.createElement("div", {
+    className: "detail-layout"
+  }, /*#__PURE__*/React.createElement("nav", {
+    className: "recipe-index",
+    "aria-label": "Coffee list"
+  }, /*#__PURE__*/React.createElement("h2", null, method), entries.map(entry => /*#__PURE__*/React.createElement("button", {
+    key: entry.id,
+    "aria-current": entry.id === bean.id,
+    onClick: () => select(entry.id)
+  }, /*#__PURE__*/React.createElement("b", null, entry.name), /*#__PURE__*/React.createElement("span", null, ratingText(entry.rating)), /*#__PURE__*/React.createElement("small", null, entry.roaster)))), /*#__PURE__*/React.createElement("article", {
+    className: "recipe-content"
+  }, /*#__PURE__*/React.createElement("section", {
+    className: "recipe-top"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "recipe-nav"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: back
+  }, "\u2190 Back to ", method), /*#__PURE__*/React.createElement("button", {
+    "aria-label": "Larger recipe text",
+    "aria-pressed": large,
+    onClick: () => setLarge(!large)
+  }, "Aa"), /*#__PURE__*/React.createElement("button", {
+    className: "primary",
+    "aria-label": "Edit Entry",
+    onClick: edit
+  }, "Edit")), /*#__PURE__*/React.createElement("div", {
+    className: "recipe-heading"
+  }, /*#__PURE__*/React.createElement("h1", {
+    ref: title,
+    tabIndex: -1
+  }, bean.name), /*#__PURE__*/React.createElement("b", null, ratingText(bean.rating), bean.rating != null && " / 5")), /*#__PURE__*/React.createElement("p", null, [bean.roaster, ...(bean.countries || []), bean.roast + " roast"].filter(Boolean).join(" · ")), grind && /*#__PURE__*/React.createElement("div", {
+    className: "grind"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "eyebrow"
+  }, "Grind setting"), /*#__PURE__*/React.createElement("strong", null, grind)), /*#__PURE__*/React.createElement("div", {
+    className: "metrics"
+  }, dose && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("span", {
+    className: "eyebrow"
+  }, "Coffee"), dose, " g"), plan && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("span", {
+    className: "eyebrow"
+  }, "Water"), plan.water, " g"), temp && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("span", {
+    className: "eyebrow"
+  }, "Temp"), temp))), /*#__PURE__*/React.createElement("section", {
+    className: "recipe-bottom"
+  }, plan && /*#__PURE__*/React.createElement("div", {
+    className: "targets"
+  }, "Pour by ", /*#__PURE__*/React.createElement("b", null, brewClock(plan.pour)), " \xB7 Drain by ", /*#__PURE__*/React.createElement("b", null, brewClock(plan.drain))), /*#__PURE__*/React.createElement("div", {
+    className: "brew-buttons"
+  }, plan && /*#__PURE__*/React.createElement("button", {
+    className: "primary",
+    onClick: () => setTimer({
+      plan
+    })
+  }, "Start timer"), /*#__PURE__*/React.createElement("button", {
+    className: plan ? "" : "primary",
+    onClick: () => setTimer({
+      plan: null
+    })
+  }, plan ? "Custom timer" : "Set timer")), /*#__PURE__*/React.createElement("h2", {
+    className: "eyebrow"
+  }, "Brew instructions"), /*#__PURE__*/React.createElement("div", {
+    className: "detail-instructions-text" + (large ? " larger" : "")
+  }, bean.instructions || "Choose Edit to add instructions."), /*#__PURE__*/React.createElement("footer", null, /*#__PURE__*/React.createElement("span", null, bean.caffeine === "unspecified" ? "Caffeine unknown" : bean.caffeine === "decaf" ? "Decaf" : "Caffeinated", bean.altitude && " · " + bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " MASL" : "")), /*#__PURE__*/React.createElement("button", {
+    className: "btn-delete",
+    onClick: remove
+  }, confirmDelete ? "Tap again to delete" : "Delete")))), timer && /*#__PURE__*/React.createElement(BrewTimer, {
+    initial: timer.plan,
+    close: () => setTimer(null)
+  }));
+}
 function CoffeeLog() {
   const [activeTab, setActiveTab] = useState("espresso");
   const [data, setData] = useState(loadData);
@@ -906,6 +1220,30 @@ function CoffeeLog() {
       });
     };
   }, [showForm, showSettings]);
+  const listPosition = useRef(null);
+  useLayoutEffect(() => {
+    if (!detailId && listPosition.current && !showForm) {
+      const {
+        id,
+        y
+      } = listPosition.current;
+      listPosition.current = null;
+      const card = [...document.querySelectorAll(".bean-card")].find(node => node.dataset.entryId === String(id));
+      if (card) {
+        card.focus({
+          preventScroll: true
+        });
+        window.scrollTo(0, y);
+      }
+    }
+  }, [detailId, showForm]);
+  const readEntry = id => {
+    listPosition.current = {
+      id,
+      y: window.scrollY
+    };
+    setDetailId(id);
+  };
 
   // Delete needs a second tap to confirm; re-arm when the context changes
   useEffect(() => {
@@ -1166,7 +1504,7 @@ function CoffeeLog() {
     onClick: retrySave
   }, saveIssue.kind === "conflict" ? "Reload latest" : saveIssue.kind === "recovery" ? "Retry recovery" : "Retry saving"));
   return /*#__PURE__*/React.createElement("div", {
-    className: "app"
+    className: detailBean ? "app reading" : "app"
   }, !showForm && saveFeedback(), /*#__PURE__*/React.createElement("div", {
     className: "masthead"
   }, /*#__PURE__*/React.createElement("div", {
@@ -1175,7 +1513,11 @@ function CoffeeLog() {
     className: "masthead-row"
   }, /*#__PURE__*/React.createElement("div", {
     className: "masthead-title"
-  }, "The Coffee Gazette"), /*#__PURE__*/React.createElement("button", {
+  }, "The Coffee Gazette"), !showOrigin && !showAltitude && /*#__PURE__*/React.createElement("button", {
+    className: "btn-add",
+    "aria-label": "+ Log New Bean",
+    onClick: openAdd
+  }, "+ Add"), /*#__PURE__*/React.createElement("button", {
     className: "btn-settings",
     "aria-label": "Settings, export, and import",
     onClick: event => {
@@ -1333,94 +1675,22 @@ function CoffeeLog() {
         className: "rating-num"
       }, ratingText(bean.rating)))
     })))));
-  })(), !showOrigin && !showAltitude && detailBean ? /*#__PURE__*/React.createElement("div", {
-    className: "detail-layout"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "detail-back"
-  }, /*#__PURE__*/React.createElement("button", {
-    className: "btn-back",
-    onClick: () => setDetailId(null)
-  }, "\u2190 Back to ", methodLabel(activeTab))), /*#__PURE__*/React.createElement("div", {
-    className: "detail-hero"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "detail-roast-label"
-  }, detailBean.roast.toUpperCase(), " ROAST"), /*#__PURE__*/React.createElement("div", {
-    className: "detail-bean-name"
-  }, detailBean.name), /*#__PURE__*/React.createElement("div", {
-    className: "detail-roaster"
-  }, detailBean.roaster), /*#__PURE__*/React.createElement("div", {
-    className: "detail-rating-row"
-  }, /*#__PURE__*/React.createElement(BeanRating, {
-    rating: detailBean.rating,
-    size: 22
-  }), /*#__PURE__*/React.createElement("span", {
-    className: "detail-rating-num"
-  }, ratingText(detailBean.rating))), /*#__PURE__*/React.createElement("div", {
-    className: "detail-meta-badges"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: detailBean.caffeine === "decaf" ? "decaf-badge" : "caff-badge"
-  }, detailBean.caffeine === "unspecified" ? "Caffeine unknown" : detailBean.caffeine === "decaf" ? "Decaf" : "Caffeine")), detailBean.countries && detailBean.countries.length > 0 && /*#__PURE__*/React.createElement("div", {
-    style: {
-      marginTop: "10px"
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "detail-section-label",
-    style: {
-      marginBottom: "6px"
-    }
-  }, "Origin"), /*#__PURE__*/React.createElement("div", {
-    className: "country-display-chips"
-  }, detailBean.countries.map(c => /*#__PURE__*/React.createElement("span", {
-    key: c,
-    className: "country-display-chip",
-    style: {
-      fontSize: "10px",
-      padding: "3px 8px"
-    }
-  }, c)))), detailBean.altitude && detailBean.altitude.trim() && /*#__PURE__*/React.createElement("div", {
-    style: {
-      marginTop: "10px"
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "detail-section-label",
-    style: {
-      marginBottom: "6px"
-    }
-  }, "Altitude"), /*#__PURE__*/React.createElement("div", {
-    className: "country-display-chips"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "country-display-chip masl-chip",
-    style: {
-      fontSize: "10px",
-      padding: "3px 8px"
-    }
-  }, "\u25B2 ", detailBean.altitude.trim())))), detailBean.instructions ? /*#__PURE__*/React.createElement("div", {
-    className: "detail-instructions-section"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "detail-section-label"
-  }, "Brew Instructions"), /*#__PURE__*/React.createElement("div", {
-    className: "detail-instructions-text"
-  }, detailBean.instructions)) : null, /*#__PURE__*/React.createElement("div", {
-    className: "detail-actions"
-  }, /*#__PURE__*/React.createElement("button", {
-    className: `btn-delete${confirmDelete ? " confirm" : ""}`,
-    disabled: deleteSaving,
-    onClick: () => confirmDelete ? deleteBean(detailBean.id) : setConfirmDelete(true)
-  }, confirmDelete ? "Tap again to delete" : "Delete"), /*#__PURE__*/React.createElement("button", {
-    className: "btn-edit",
-    onClick: event => openEdit(detailBean, event)
-  }, "Edit Entry"))) : !showOrigin && !showAltitude ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  })(), !showOrigin && !showAltitude && detailBean ? /*#__PURE__*/React.createElement(RecipeSheet, {
+    bean: detailBean,
+    method: methodLabel(activeTab),
+    entries: Object.values(grouped).flat(),
+    select: setDetailId,
+    back: () => setDetailId(null),
+    edit: event => openEdit(detailBean, event),
+    remove: () => confirmDelete ? deleteBean(detailBean.id) : setConfirmDelete(true),
+    confirmDelete: confirmDelete
+  }) : !showOrigin && !showAltitude ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "edition-bar"
   }, /*#__PURE__*/React.createElement("span", {
     className: "edition-text"
   }, currentBeans.length, " ", currentBeans.length === 1 ? "ENTRY" : "ENTRIES", " \xB7 BY ROAST & RATING"), /*#__PURE__*/React.createElement("span", {
     className: "edition-text"
-  }, methodShortLabel(activeTab))), /*#__PURE__*/React.createElement("div", {
-    className: "add-bar"
-  }, /*#__PURE__*/React.createElement("button", {
-    className: "btn-add",
-    onClick: openAdd
-  }, "+ Log New Bean")), currentBeans.length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, methodShortLabel(activeTab))), currentBeans.length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "search-bar"
   }, /*#__PURE__*/React.createElement("input", {
     className: "search-input",
@@ -1439,7 +1709,7 @@ function CoffeeLog() {
     className: "empty-state-title"
   }, "No beans logged yet."), /*#__PURE__*/React.createElement("div", {
     className: "empty-state-sub"
-  }, "Tap \"Log New Bean\" to record your first brew.")) : visibleBeans.length === 0 ? /*#__PURE__*/React.createElement("div", {
+  }, "Tap \"+ Add\" to record your first brew.")) : visibleBeans.length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "empty-state"
   }, /*#__PURE__*/React.createElement("div", {
     className: "empty-state-title"
@@ -1459,11 +1729,11 @@ function CoffeeLog() {
     role: "button",
     tabIndex: 0,
     "aria-label": `${bean.name}${bean.roaster ? `, ${bean.roaster}` : ""} — view details`,
-    onClick: () => setDetailId(bean.id),
+    onClick: () => readEntry(bean.id),
     onKeyDown: e => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        setDetailId(bean.id);
+        readEntry(bean.id);
       }
     }
   }, /*#__PURE__*/React.createElement("div", {
@@ -1472,30 +1742,11 @@ function CoffeeLog() {
     className: "bean-name"
   }, bean.name), /*#__PURE__*/React.createElement("div", {
     className: "rating-display"
-  }, /*#__PURE__*/React.createElement(BeanRating, {
-    rating: bean.rating,
-    size: 13
-  }), /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("span", {
     className: "rating-num"
   }, ratingText(bean.rating)))), /*#__PURE__*/React.createElement("div", {
     className: "bean-roaster"
-  }, bean.roaster), /*#__PURE__*/React.createElement("div", {
-    className: "bean-meta-row"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: bean.caffeine === "decaf" ? "decaf-badge" : "caff-badge"
-  }, bean.caffeine === "decaf" ? "Decaf" : "Caffeine")), (bean.countries && bean.countries.length > 0 || bean.altitude && bean.altitude.trim()) && /*#__PURE__*/React.createElement("div", {
-    className: "country-display-chips",
-    style: {
-      marginTop: "5px"
-    }
-  }, (bean.countries || []).map(c => /*#__PURE__*/React.createElement("span", {
-    key: c,
-    className: "country-display-chip"
-  }, c)), bean.altitude && bean.altitude.trim() && /*#__PURE__*/React.createElement("span", {
-    className: "country-display-chip masl-chip"
-  }, "\u25B2 ", bean.altitude.trim())), bean.instructions ? /*#__PURE__*/React.createElement("div", {
-    className: "instructions-preview"
-  }, bean.instructions) : null)))), /*#__PURE__*/React.createElement("div", {
+  }, [bean.roaster, ...(bean.countries || []), bean.altitude && bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " m" : ""), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · ")))))), /*#__PURE__*/React.createElement("div", {
     className: "notes-section"
   }, /*#__PURE__*/React.createElement("button", {
     className: "notes-header",
@@ -1517,7 +1768,7 @@ function CoffeeLog() {
     }))
   }), /*#__PURE__*/React.createElement("div", {
     className: "notes-help"
-  }, "Saved automatically \xB7 backed up with your data")))) : null, !showOrigin && !showAltitude && /*#__PURE__*/React.createElement("div", {
+  }, "Saved automatically \xB7 backed up with your data")))) : null, !showOrigin && !showAltitude && !detailBean && /*#__PURE__*/React.createElement("div", {
     className: "origin-bar two-cols"
   }, /*#__PURE__*/React.createElement("button", {
     className: "btn-origin",
@@ -1819,6 +2070,8 @@ function CoffeeLog() {
       ...form,
       instructions: e.target.value
     })
+  }), /*#__PURE__*/React.createElement(TimerPreview, {
+    text: form.instructions
   }))), /*#__PURE__*/React.createElement("div", {
     className: "form-actions"
   }, /*#__PURE__*/React.createElement("button", {

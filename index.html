@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Coffee Gazette" />
-  <meta name="theme-color" content="#E5E5E0" />
+  <meta name="theme-color" content="#fffcf5" />
   <title>The Coffee Gazette</title>
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
@@ -1198,6 +1198,102 @@
       .detail-actions { grid-column:2; }
       .modal-sheet { width:min(100%,640px); margin-inline:auto; }
     }
+  /* Recipe sheet */
+    :root { --paper:#fffcf5; --ink:#302219; --rust:#89391d; --rule:#ded3c6; --wash:#f4ecdf; }
+    html,body,.app,.app .bean-card,.app .search-bar,.app .masthead,.app .tab-bar,.app .add-bar,.app .notes-section {
+      background:var(--paper); color:var(--ink);
+    }
+    .app::before,.masthead-overline,.masthead-sub,.reading .masthead,.reading .tab-bar { display:none }
+    .masthead,.tab-bar,.app .bean-card,.app .search-bar,.app .add-bar { border:0; border-bottom:1px solid var(--rule) }
+    .timer-preview { margin-top:8px; font:1rem/1.4 Inter,sans-serif; color:var(--rust); overflow-wrap:anywhere }
+    .clock-face.draining { background:#245146 }
+    .app .notes-header { min-height:44px }
+    .app .notes-title,.app .notes-toggle { font-size:13px; letter-spacing:.04em }
+    .masthead-row { align-items:center; gap:8px; flex-wrap:wrap }
+    .masthead-row .btn-add { margin-left:auto; width:auto; padding:8px 12px; text-transform:none }
+    @media (max-width:350px) { .app .masthead-title { font-size:19px } }
+    .masthead-title { font:700 clamp(22px,6vw,32px)/1.2 Georgia,serif; color:var(--ink); letter-spacing:-.04em }
+    .btn-settings { width:44px; height:44px; border-color:var(--rule); border-radius:14px; font-size:21px }
+    .app .tab-btn { color:var(--ink); background:none; font-size:clamp(11px,3vw,15px); min-height:48px; padding:6px 2px; border:0; letter-spacing:0; text-transform:none }
+    .app .tab-btn.active { background:var(--wash); color:var(--rust); box-shadow:inset 0 -3px var(--rust) }
+    .app .tab-btn.active::after { display:none }
+    .edition-bar { background:var(--wash); color:var(--ink); border:none; padding:7px 16px }
+    .edition-text { color:var(--ink); letter-spacing:.04em }
+    .add-bar { padding:8px 16px }
+    .app .btn-add,.app .btn-origin { min-height:44px; background:var(--rust); color:white; font-size:14px; letter-spacing:.04em; border:none }
+    .app .btn-add { border-radius:12px; padding:8px }
+    .app .search-input { background:var(--wash); padding:12px; border:0; border-radius:12px; font:16px Inter,sans-serif }
+    .app .search-input::placeholder { color:#695849 }
+    .roast-group-header { color:#695849; background:transparent; border-color:var(--rule); padding:12px 16px; font-size:12px; letter-spacing:.08em }
+    .app .bean-card { padding:12px 16px }
+    .app .bean-card:hover,.app .bean-card:focus { background:var(--wash) }
+    .bean-card .bean-name { font:700 21px/1.2 Georgia,serif; color:var(--ink); letter-spacing:0 }
+    .bean-card .rating-num { font:700 17px Inter,sans-serif; color:var(--rust) }
+    .bean-card .bean-roaster { margin:3px 0 0; font:15px/1.35 Inter,sans-serif; color:#665748; overflow-wrap:anywhere }
+    .app.reading { max-width:1120px; padding:0; overflow:visible }
+    .recipe-index { display:none }
+    .detail-layout,.brew-modal { color:var(--ink); font:17px/1.45 Inter,system-ui,sans-serif; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+    .detail-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:0 }
+    .recipe-content { min-width:0; width:100%; max-width:680px; margin:auto }
+    .recipe-top,.recipe-bottom { padding:16px max(18px,env(safe-area-inset-left)) 0 max(18px,env(safe-area-inset-right)) }
+    .recipe-top { padding-top:max(12px,env(safe-area-inset-top)) }
+    .recipe-bottom { padding-bottom:max(20px,env(safe-area-inset-bottom)) }
+    .detail-layout button { font:600 1rem/1.3 Inter,sans-serif; border:1px solid var(--rule); border-radius:12px; min-height:44px; min-width:44px; color:var(--rust); background:var(--paper); padding:8px 12px; cursor:pointer; overflow-wrap:anywhere; max-width:100% }
+    .detail-layout button.primary,.detail-layout button[aria-pressed=true] { background:var(--rust); color:white; border-color:transparent }
+    .recipe-heading,.recipe-nav,.brew-buttons,.recipe-bottom footer,.metrics { display:flex; align-items:center; flex-wrap:wrap; gap:8px; justify-content:space-between }
+    .recipe-nav button:first-child { margin-right:auto; border:0; padding:0 }
+    .recipe-heading { margin-top:18px }
+    .recipe-heading h1,.detail-layout h2:not(.eyebrow) { font:700 2.1rem/1.12 Georgia,serif; outline:none }
+    .recipe-heading b { color:var(--rust) }
+    .recipe-top>p,.recipe-bottom footer { color:#67594e; margin-top:7px; font-size:1rem }
+    .grind { background:var(--rust); color:white; border-radius:18px; padding:16px 20px; margin-top:18px }
+    .eyebrow { display:block; font:700 .82rem/1.4 Inter,sans-serif; text-transform:uppercase; letter-spacing:.09em }
+    .grind strong { display:block; font:700 clamp(3.4rem,17vw,5.6rem)/1.08 Georgia,serif }
+    .metrics:not(:empty) { margin-top:18px }
+    .metrics div { font-size:clamp(1.4rem,7vw,2rem); font-weight:700 }
+    .metrics .eyebrow,.recipe-bottom h2 { color:var(--rust) }
+    .targets { padding:12px 0; border-top:1px solid var(--rule) }
+    .brew-buttons button { flex:1 1 auto; min-height:50px }
+    .recipe-bottom h2 { margin:22px 0 8px }
+    .recipe-bottom .detail-instructions-text { font:1.45rem/1.45 Inter,system-ui,sans-serif; color:var(--ink) }
+    .recipe-bottom .larger { font-size:2rem }
+    .recipe-bottom footer { margin-top:20px; border-top:1px solid var(--rule); padding-top:15px }
+    .recipe-bottom .btn-delete { flex:none; text-transform:none; letter-spacing:0 }
+    body:has(.brew-modal[open]) { overflow:hidden }
+    .brew-modal { border:none; width:100%; max-width:none; height:100vh; height:100dvh; max-height:none; background:var(--paper); margin:0; padding:0; overscroll-behavior:contain }
+    .running { min-height:100%; text-align:center; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto }
+    .clock-face,.timer-controls,.plan { display:flex; flex-direction:column; justify-content:center; align-items:center; padding:24px 16px; gap:12px; min-width:0 }
+    .clock-face { background:var(--rust); color:white; padding-top:max(30px,env(safe-area-inset-top)) }
+    .clock-face h2:not(.eyebrow) { font-size:clamp(2rem,9vw,3.3rem) }
+    .clock-face strong { font:bold min(26vw,20vh,9rem)/1.12 Inter,sans-serif; letter-spacing:-.05em }
+    .clock-face progress { accent-color:#f8c48d; width:min(90%,360px); height:12px }
+    .timer-controls { padding-bottom:max(24px,env(safe-area-inset-bottom)) }
+    .timer-controls h3 { font:700 clamp(3rem,14vw,5rem)/1 Georgia,serif }
+    .timer-controls .brew-buttons { margin-top:12px; width:min(100%,500px) }
+    .plan { max-width:480px; margin:auto; align-items:stretch; min-height:100% }
+    .plan input { display:block; width:100%; padding:12px; font:inherit; border:1px solid #977b6b; border-radius:10px; margin-top:4px }
+    @media (prefers-reduced-motion:no-preference) {
+      .draining h2,.draining strong { animation:settle .75s ease-out }
+      @keyframes settle { from { transform:scale(1.1) } to { transform:scale(1) } }
+    }
+    @media (min-width:740px) and (orientation:landscape) {
+      .detail-layout,.running { grid-template-columns:repeat(2,minmax(0,1fr)); gap:36px; grid-template-rows:auto }
+      .recipe-index { display:block; padding:24px 14px; position:sticky; top:0; max-height:100dvh; overflow:auto }
+      .recipe-index button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; text-align:left; margin-top:10px; padding:13px }
+      .recipe-index button[aria-current=true] { background:var(--wash); border-left:5px solid var(--rust) }
+      .recipe-index small { font-size:15px; font-weight:400 }
+      .recipe-content { margin:0 auto }
+      .clock-face strong { font-size:min(13vw,9rem) }
+      .plan { width:calc(50% - 20px); margin:0 }
+    }
+    @media (min-width:560px) and (orientation:portrait) and (max-width:850px) {
+      .recipe-content,.running { display:grid; height:100vh; height:100dvh; grid-template-rows:repeat(2,minmax(0,1fr)); gap:36px; grid-template-columns:minmax(0,1fr) }
+      .recipe-top,.recipe-bottom,.clock-face,.timer-controls { overflow:auto; min-height:0 }
+      .clock-face,.timer-controls { justify-content:safe center }
+      .clock-face>* ,.timer-controls>* { flex-shrink:0 }
+      .plan { min-height:auto; max-height:calc(50dvh - 18px); overflow:auto; justify-content:flex-start }
+    }
+
   </style>
 
 <link rel="stylesheet" href="assistant-inbox.css?v=1">

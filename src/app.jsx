@@ -539,6 +539,214 @@
       return <div ref={ref} />;
     }
 
+    // Derived at read time only. Unknown text always remains available verbatim.
+    function brewClock(seconds) {
+      return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+    }
+
+    function brewSeconds(value) {
+      const text = value.trim();
+      const clock = /^(\d{1,2}):([0-5]\d)$/.exec(text);
+      const units = /^(?:(\d{1,2})\s*m(?:in(?:ute)?s?)?)?\s*(?:(\d{1,4})\s*s(?:ec(?:ond)?s?)?)?$/i.exec(text);
+      if (units?.[1] && Number(units[2]) >= 60) return null;
+      const parts = clock || units;
+      if (!parts) return null;
+      const total = Number(parts[1] || 0) * 60 + Number(parts[2] || 0);
+      return total > 0 && total <= 5999 ? total : null;
+    }
+
+    function brewPlan(grams, pour, drain) {
+      const water = Number(grams);
+      if (!/^\d{1,4}(?:\.\d{1,2})?$/.test(grams) || !(water > 0)) return null;
+      const end = brewSeconds(drain), target = brewSeconds(pour);
+      return target && end > target ? {water, pour:target, drain:end} : null;
+    }
+
+    function readRecipe(raw = "") {
+      const text = String(raw || "").toLowerCase()
+        .replace(/\s+(?:and\s+)?(?=(?:drain|drawdown|finish|complete|total time)\b)/g, ";")
+        .replace(/(\d)\s*min(?:ute)?s?,\s*(?=\d+\s*s)/g, "$1 min ");
+      const lines = text.split(/[,;|\n!]|[.](?!\d)/).map(s => s.trim()).filter(Boolean);
+      const found = {grind:[], dose:[], temp:[], pour:[], drain:[]};
+      // Additional pours, relative times and negated instructions need human review.
+      let uncertain = /\b(?:not|never|don.t|after|additional|later|more|minus)\b/.test(text);
+      for (const line of lines) {
+        let m;
+        if ((m = /^grind(?:er)?(?: setting)?\s*[:=]?\s*(\d{1,3}(?:\.\d{1,3})?(?: clicks?)?|(?:medium[- ])?(?:fine|coarse)|medium)$/.exec(line))) found.grind.push(m[1]);
+        else if ((m = /^(?:(?:dose|coffee)\s*[:=]?\s*)?(\d{1,3}(?:\.\d+)?)\s*g(?:rams?)?(?: (?:coffee|dose|beans))?$/.exec(line))) found.dose.push(m[1]);
+        else if ((m = /^(?:water\s*[:=]?\s*)?(\d{2,3}(?:\.\d+)?)\s*°?\s*([fc])(?: water)?$/.exec(line))) found.temp.push(m[1]+"°"+m[2].toUpperCase());
+        else if ((m = /^(?:(pour(?: water)?(?: to)?|water|total water)\s*[:=]?\s*)?(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?(?:\s+(water|total))?\s+(?:by|at)\s+(.+)$/.exec(line)) && (m[1] || m[3])) {
+          found.pour.push([m[2],m[4]]);
+        } else if ((m = /^(?:drain(?:age| down)?|drawdown|finish|complete|total(?: brew)? time)\s*(?:by|at|[:=])?\s*(.+)$/.exec(line))) {
+          found.drain.push(m[1]);
+        } else if (/\d\s*(?:g\b|grams?|ml|:|s\b|sec|min|m\b)|\b(?:pour|bloom|add|another|drain|drawdown|plus|instead|skip|or|subtract|extra)\b|\+/.test(line)) uncertain = true;
+      }
+      const one = items => items.length === 1 ? items[0] : null;
+      const pour = one(found.pour), end = one(found.drain);
+      const dose = one(found.dose);
+      // A lone weight is a dose only in the grind / dose / temperature convention.
+      const doseIndex = lines.findIndex(s => /^\d+(?:\.\d+)?\s*g(?:rams?)?$/.test(s));
+      const bare = doseIndex >= 0;
+      if (bare && (!/^grind/.test(lines[doseIndex-1]) || !one(found.temp) || !one(found.grind)
+        || !pour || Number(dose) <= 0 || Number(dose) >= Number(pour[0]) || Number(dose) > 60)) uncertain = true;
+      const plan = !uncertain && found.dose.length <= 1 && pour && end ? brewPlan(...pour,end) : null;
+      return {grind:one(found.grind), temp:one(found.temp), dose:bare && !plan ? null : dose, plan};
+    }
+
+    // Use a single absolute timeline. Background tabs can skip arbitrary ticks.
+    function brewPhase(plan, ms) {
+      const elapsed = Math.max(0, Math.floor(ms / 1000));
+      if (ms < 0) return {stage:"Get ready", left:Math.ceil(-ms/1000), elapsed};
+      if (elapsed < plan.pour) return {stage:"Pour", left:plan.pour-elapsed, elapsed};
+      if (elapsed < plan.drain) return {stage:"Done pouring", left:plan.drain-elapsed, elapsed};
+      return {stage:"Brew complete", left:0, elapsed:plan.drain};
+    }
+
+    function BrewTimer({initial, close}) {
+      const dialog = useRef(null);
+      const [plan, setPlan] = useState(initial);
+      const [origin, setOrigin] = useState(() => Date.now() + 2000);
+      const [now, setNow] = useState(Date.now);
+      const [paused, setPaused] = useState(null);
+      const [error, setError] = useState("");
+      const phase = plan && brewPhase(plan, (paused ?? now) - origin);
+      const done = phase?.stage === "Brew complete";
+      const draining = phase?.stage === "Done pouring";
+      useLayoutEffect(() => {
+        const node = dialog.current;
+        node.showModal();
+        return () => node.close();
+      }, []);
+      useEffect(() => {
+        if (!plan || paused !== null || done) return;
+        const tick = () => setNow(Date.now());
+        const id = setInterval(tick, 125);
+        document.addEventListener("visibilitychange", tick);
+        window.addEventListener("pageshow", tick);
+        return () => {
+          clearInterval(id);
+          document.removeEventListener("visibilitychange", tick);
+          window.removeEventListener("pageshow", tick);
+        };
+      }, [plan, paused, done]);
+      useEffect(() => {
+        if ((draining || done) && document.visibilityState === "visible") {
+          try { navigator.vibrate?.(done ? [100, 80, 100] : 120); } catch { /* Visual cues remain available. */ }
+        }
+      }, [draining, done]);
+      const restart = () => {
+        const stamp = Date.now();
+        setNow(stamp); setOrigin(stamp + 2000); setPaused(null);
+        dialog.current.focus();
+      };
+      const toggle = () => {
+        const stamp = Date.now();
+        if (paused === null) setPaused(stamp);
+        else { setOrigin(origin + stamp - paused); setNow(stamp); setPaused(null); }
+      };
+      const submit = event => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        const next = brewPlan(fields.get("grams").trim(), fields.get("pour"), fields.get("drain"));
+        if (!next) return setError("Enter positive grams and valid times. Drain must finish after pouring. Use m:ss or seconds such as 100s.");
+        setPlan(next); restart();
+      };
+      return <dialog className="brew-modal" ref={dialog} aria-label="Brew timer" onCancel={close}>
+        {!plan ? <form className="plan" onSubmit={submit}>
+          <h2>Set brew timer</h2>
+          <p>Use the final water weight and both times from the start of brewing. This won’t change your recipe.</p>
+          <label>Total water (g)<input name="grams" required inputMode="decimal" /></label>
+          <label>Finish pouring (m:ss)<input name="pour" required placeholder="m:ss" /></label>
+          <label>Finish draining (m:ss)<input name="drain" required placeholder="m:ss" /></label>
+          {error && <p role="alert">{error}</p>}
+          <div className="brew-buttons"><button type="button" onClick={close}>Cancel</button><button className="primary">Start timer</button></div>
+        </form> : <div className="running">
+          <section className={"clock-face" + (draining ? " draining" : "")}>
+            <p className="eyebrow">Coffee Gazette &nbsp; / &nbsp; Brew timer</p>
+            <h2 role="status">{paused !== null ? "Paused · " : ""}{phase.stage}</h2>
+            <strong role="timer">{phase.stage === "Get ready" ? phase.left : brewClock(done ? plan.drain : phase.left)}</strong>
+            <p>{done ? "Total brew time" : draining ? "Drain time left" : phase.stage === "Pour" ? "Pour time left" : "Seconds to start"}</p>
+            <progress aria-label="Brew elapsed" value={phase.elapsed} max={plan.drain} />
+          </section>
+          <section className="timer-controls">
+            <p className="eyebrow">Water target</p>
+            <h3>{plan.water} g</h3>
+            <div>Pour by <b>{brewClock(plan.pour)}</b> · Drain by <b>{brewClock(plan.drain)}</b></div>
+            <p>Elapsed &nbsp; {brewClock(phase.elapsed)}</p>
+            <div className="brew-buttons">
+              {!done && <button className="primary" onClick={toggle}>{paused === null ? "Pause" : "Resume"}</button>}
+              <button onClick={restart}>Restart</button>
+              <button onClick={close}>{done ? "Close" : "Cancel"}</button>
+            </div>
+          </section>
+        </div>}
+      </dialog>;
+    }
+
+    function TimerPreview({text}) {
+      const {plan} = readRecipe(text);
+      return <p className="timer-preview" aria-live="polite">{plan
+        ? "Timer ready · " + plan.water + " g by " + brewClock(plan.pour) + " · Drain by " + brewClock(plan.drain)
+        : "For an automatic timer, try “300 g water by 2:00, drain at 3:00”. You can also set times manually."}</p>;
+    }
+
+    function RecipeSheet({bean, method, entries, select, back, edit, remove, confirmDelete}) {
+      const [large, setLarge] = useState(false);
+      const [timer, setTimer] = useState(null);
+      const {grind, dose, temp, plan} = readRecipe(bean.instructions);
+      const title = useRef(null);
+      useLayoutEffect(() => {
+        window.scrollTo(0,0);
+        title.current.focus({preventScroll:true});
+        title.current.closest(".recipe-top").scrollTop = 0;
+        title.current.closest(".recipe-content").scrollTop = 0;
+        title.current.closest(".recipe-content").querySelector(".recipe-bottom").scrollTop = 0;
+      }, [bean.id]);
+      return <div className="detail-layout">
+        <nav className="recipe-index" aria-label="Coffee list">
+          <h2>{method}</h2>
+          {entries.map(entry => <button key={entry.id} aria-current={entry.id === bean.id} onClick={() => select(entry.id)}>
+            <b>{entry.name}</b><span>{ratingText(entry.rating)}</span><small>{entry.roaster}</small>
+          </button>)}
+        </nav>
+        <article className="recipe-content">
+          <section className="recipe-top">
+            <div className="recipe-nav">
+              <button onClick={back}>← Back to {method}</button>
+              <button aria-label="Larger recipe text" aria-pressed={large} onClick={() => setLarge(!large)}>Aa</button>
+              <button className="primary" aria-label="Edit Entry" onClick={edit}>Edit</button>
+            </div>
+            <div className="recipe-heading">
+              <h1 ref={title} tabIndex={-1}>{bean.name}</h1>
+              <b>{ratingText(bean.rating)}{bean.rating != null && " / 5"}</b>
+            </div>
+            <p>{[bean.roaster, ...(bean.countries || []), bean.roast + " roast"].filter(Boolean).join(" · ")}</p>
+            {grind && <div className="grind"><div className="eyebrow">Grind setting</div><strong>{grind}</strong></div>}
+            <div className="metrics">
+              {dose && <div><span className="eyebrow">Coffee</span>{dose} g</div>}
+              {plan && <div><span className="eyebrow">Water</span>{plan.water} g</div>}
+              {temp && <div><span className="eyebrow">Temp</span>{temp}</div>}
+            </div>
+          </section>
+          <section className="recipe-bottom">
+            {plan && <div className="targets">Pour by <b>{brewClock(plan.pour)}</b> · Drain by <b>{brewClock(plan.drain)}</b></div>}
+            <div className="brew-buttons">
+              {plan && <button className="primary" onClick={() => setTimer({plan})}>Start timer</button>}
+              <button className={plan ? "" : "primary"} onClick={() => setTimer({plan:null})}>{plan ? "Custom timer" : "Set timer"}</button>
+            </div>
+            <h2 className="eyebrow">Brew instructions</h2>
+            <div className={"detail-instructions-text" + (large ? " larger" : "")}>{bean.instructions || "Choose Edit to add instructions."}</div>
+            <footer>
+              <span>{bean.caffeine === "unspecified" ? "Caffeine unknown" : bean.caffeine === "decaf" ? "Decaf" : "Caffeinated"}{bean.altitude && " · " + bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " MASL" : "")}</span>
+              <button className="btn-delete" onClick={remove}>{confirmDelete ? "Tap again to delete" : "Delete"}</button>
+            </footer>
+          </section>
+        </article>
+        {timer && <BrewTimer initial={timer.plan} close={() => setTimer(null)} />}
+      </div>;
+    }
+
+
     function CoffeeLog() {
       const [activeTab, setActiveTab] = useState("espresso");
       const [data, setData] = useState(loadData);
@@ -728,6 +936,20 @@
           });
         };
       }, [showForm, showSettings]);
+
+      const listPosition = useRef(null);
+      useLayoutEffect(() => {
+        if (!detailId && listPosition.current && !showForm) {
+          const {id, y} = listPosition.current;
+          listPosition.current = null;
+          const card = [...document.querySelectorAll(".bean-card")].find(node => node.dataset.entryId === String(id));
+          if (card) { card.focus({preventScroll:true}); window.scrollTo(0,y); }
+        }
+      }, [detailId,showForm]);
+      const readEntry = id => {
+        listPosition.current = {id, y:window.scrollY};
+        setDetailId(id);
+      };
 
       // Delete needs a second tap to confirm; re-arm when the context changes
       useEffect(() => {
@@ -975,13 +1197,14 @@
       );
 
       return (
-        <div className="app">
+        <div className={detailBean ? "app reading" : "app"}>
           {!showForm && saveFeedback()}
           {/* Masthead */}
           <div className="masthead">
             <div className="masthead-overline">Daily Record</div>
             <div className="masthead-row">
               <div className="masthead-title">The Coffee Gazette</div>
+              {!showOrigin && !showAltitude && <button className="btn-add" aria-label="+ Log New Bean" onClick={openAdd}>+ Add</button>}
               <button className="btn-settings" aria-label="Settings, export, and import" onClick={event => { modalOpener.current = event.currentTarget; setShowSettings(true); setImportMsg(null); setExcelMsg(null); setBackupAt(lastBackupAt()); }} title="Settings / Export / Import">
                 ⚙
               </button>
@@ -1163,63 +1386,11 @@
 
           {/* Detail view */}
           {!showOrigin && !showAltitude && detailBean ? (
-            <div className="detail-layout">
-              <div className="detail-back">
-                <button className="btn-back" onClick={() => setDetailId(null)}>
-                  ← Back to {methodLabel(activeTab)}
-                </button>
-              </div>
-              <div className="detail-hero">
-                <div className="detail-roast-label">{detailBean.roast.toUpperCase()} ROAST</div>
-                <div className="detail-bean-name">{detailBean.name}</div>
-                <div className="detail-roaster">{detailBean.roaster}</div>
-                <div className="detail-rating-row">
-                  <BeanRating rating={detailBean.rating} size={22} />
-                  <span className="detail-rating-num">{ratingText(detailBean.rating)}</span>
-                </div>
-                <div className="detail-meta-badges">
-                  <span className={detailBean.caffeine === "decaf" ? "decaf-badge" : "caff-badge"}>
-                    {detailBean.caffeine === "unspecified" ? "Caffeine unknown" : detailBean.caffeine === "decaf" ? "Decaf" : "Caffeine"}
-                  </span>
-                </div>
-                {detailBean.countries && detailBean.countries.length > 0 && (
-                  <div style={{marginTop:"10px"}}>
-                    <div className="detail-section-label" style={{marginBottom:"6px"}}>Origin</div>
-                    <div className="country-display-chips">
-                      {detailBean.countries.map(c => (
-                        <span key={c} className="country-display-chip" style={{fontSize:"10px",padding:"3px 8px"}}>{c}</span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {detailBean.altitude && detailBean.altitude.trim() && (
-                  <div style={{marginTop:"10px"}}>
-                    <div className="detail-section-label" style={{marginBottom:"6px"}}>Altitude</div>
-                    <div className="country-display-chips">
-                      <span className="country-display-chip masl-chip" style={{fontSize:"10px",padding:"3px 8px"}}>
-                        ▲ {detailBean.altitude.trim()}
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-              {detailBean.instructions ? (
-                <div className="detail-instructions-section">
-                  <div className="detail-section-label">Brew Instructions</div>
-                  <div className="detail-instructions-text">{detailBean.instructions}</div>
-                </div>
-              ) : null}
-              <div className="detail-actions">
-                <button
-                  className={`btn-delete${confirmDelete ? " confirm" : ""}`}
-                  disabled={deleteSaving}
-                  onClick={() => (confirmDelete ? deleteBean(detailBean.id) : setConfirmDelete(true))}
-                >
-                  {confirmDelete ? "Tap again to delete" : "Delete"}
-                </button>
-                <button className="btn-edit" onClick={event => openEdit(detailBean, event)}>Edit Entry</button>
-              </div>
-            </div>
+            <RecipeSheet bean={detailBean} method={methodLabel(activeTab)}
+              entries={Object.values(grouped).flat()} select={setDetailId}
+              back={() => setDetailId(null)} edit={event => openEdit(detailBean,event)}
+              remove={() => confirmDelete ? deleteBean(detailBean.id) : setConfirmDelete(true)}
+              confirmDelete={confirmDelete} />
           ) : !showOrigin && !showAltitude ? (
             <>
               <div className="edition-bar">
@@ -1227,10 +1398,6 @@
                   {currentBeans.length} {currentBeans.length === 1 ? "ENTRY" : "ENTRIES"} · BY ROAST &amp; RATING
                 </span>
                 <span className="edition-text">{methodShortLabel(activeTab)}</span>
-              </div>
-
-              <div className="add-bar">
-                <button className="btn-add" onClick={openAdd}>+ Log New Bean</button>
               </div>
 
               {currentBeans.length > 0 && (
@@ -1252,7 +1419,7 @@
               {currentBeans.length === 0 ? (
                 <div className="empty-state">
                   <div className="empty-state-title">No beans logged yet.</div>
-                  <div className="empty-state-sub">Tap "Log New Bean" to record your first brew.</div>
+                  <div className="empty-state-sub">Tap "+ Add" to record your first brew.</div>
                 </div>
               ) : visibleBeans.length === 0 ? (
                 <div className="empty-state">
@@ -1274,40 +1441,21 @@
                         role="button"
                         tabIndex={0}
                         aria-label={`${bean.name}${bean.roaster ? `, ${bean.roaster}` : ""} — view details`}
-                        onClick={() => setDetailId(bean.id)}
+                        onClick={() => readEntry(bean.id)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
-                            setDetailId(bean.id);
+                            readEntry(bean.id);
                           }
                         }}
                       >
                         <div className="bean-card-header">
                           <div className="bean-name">{bean.name}</div>
                           <div className="rating-display">
-                            <BeanRating rating={bean.rating} size={13} />
                             <span className="rating-num">{ratingText(bean.rating)}</span>
                           </div>
                         </div>
-                        <div className="bean-roaster">{bean.roaster}</div>
-                        <div className="bean-meta-row">
-                          <span className={bean.caffeine === "decaf" ? "decaf-badge" : "caff-badge"}>
-                            {bean.caffeine === "decaf" ? "Decaf" : "Caffeine"}
-                          </span>
-                        </div>
-                        {((bean.countries && bean.countries.length > 0) || (bean.altitude && bean.altitude.trim())) && (
-                          <div className="country-display-chips" style={{marginTop:"5px"}}>
-                            {(bean.countries || []).map(c => (
-                              <span key={c} className="country-display-chip">{c}</span>
-                            ))}
-                            {bean.altitude && bean.altitude.trim() && (
-                              <span className="country-display-chip masl-chip">▲ {bean.altitude.trim()}</span>
-                            )}
-                          </div>
-                        )}
-                        {bean.instructions ? (
-                          <div className="instructions-preview">{bean.instructions}</div>
-                        ) : null}
+                        <div className="bean-roaster">{[bean.roaster, ...(bean.countries || []), bean.altitude && (bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " m" : "")), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · ")}</div>
                       </div>
                     ))}
                   </div>
@@ -1336,7 +1484,7 @@
           ) : null}
 
           {/* Sticky bottom view-toggles */}
-          {!showOrigin && !showAltitude && (
+          {!showOrigin && !showAltitude && !detailBean && (
             <div className="origin-bar two-cols">
               <button className="btn-origin" onClick={() => { setDetailId(null); setShowOrigin(true); }}>
                 ⊕ Origin
@@ -1598,6 +1746,7 @@
                       value={form.instructions}
                       onChange={(e) => setForm({ ...form, instructions: e.target.value })}
                     />
+                    <TimerPreview text={form.instructions} />
                   </div>
                 </div>
 
