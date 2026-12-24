@@ -1107,10 +1107,12 @@ function recipeText(bean) {
   const alternatives = [bean.brewInstructions, bean.brew_instructions, bean.Instructions].filter(value => typeof value === "string" && value.trim());
   return new Set(alternatives).size === 1 ? alternatives[0] : "";
 }
+const supportsTimer = method => method === "pourover";
 function TimerShortcut({
   bean
 }) {
   const [timer, setTimer] = useState(null);
+  if (!supportsTimer(bean.timerMethod)) return null;
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "timer-shortcut",
@@ -1141,12 +1143,16 @@ function RecipeSheet({
   const {
     grind,
     dose,
-    temp
+    temp,
+    plan: recipePlan
   } = readRecipe(instructions);
+  const canTime = supportsTimer(bean.timerMethod);
   const {
     plan,
     previous
-  } = timerFor(bean);
+  } = canTime ? timerFor(bean) : {
+    plan: recipePlan
+  };
   const title = useRef(null);
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
@@ -1181,7 +1187,7 @@ function RecipeSheet({
   }, "Aa"), /*#__PURE__*/React.createElement("button", {
     "aria-label": "Edit Entry",
     onClick: edit
-  }, "Edit")), /*#__PURE__*/React.createElement("div", {
+  }, "Edit")), canTime && /*#__PURE__*/React.createElement("div", {
     className: "timer-launch"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -1211,7 +1217,7 @@ function RecipeSheet({
     className: "eyebrow"
   }, "Temp"), temp))), /*#__PURE__*/React.createElement("section", {
     className: "recipe-bottom"
-  }, /*#__PURE__*/React.createElement("button", {
+  }, canTime && /*#__PURE__*/React.createElement("button", {
     className: "custom-timer",
     onClick: () => setTimer({
       plan: null,
@@ -1226,7 +1232,7 @@ function RecipeSheet({
   }, instructions || "Choose Edit to add instructions."), /*#__PURE__*/React.createElement("footer", null, /*#__PURE__*/React.createElement("span", null, bean.caffeine === "unspecified" ? "Caffeine unknown" : bean.caffeine === "decaf" ? "Decaf" : "Caffeinated", bean.altitude && " · " + bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " MASL" : "")), /*#__PURE__*/React.createElement("button", {
     className: "btn-delete",
     onClick: remove
-  }, confirmDelete ? "Tap again to delete" : "Delete")))), timer && /*#__PURE__*/React.createElement(BrewTimer, {
+  }, confirmDelete ? "Tap again to delete" : "Delete")))), canTime && timer && /*#__PURE__*/React.createElement(BrewTimer, {
     bean: bean,
     editing: timer.editing,
     initial: timer.plan,
@@ -2184,7 +2190,7 @@ function CoffeeLog() {
     className: "settings-row-title"
   }, "Refresh App"), /*#__PURE__*/React.createElement("div", {
     className: "settings-row-desc"
-  }, "Coffee Gazette v4.5.0"), /*#__PURE__*/React.createElement("div", {
+  }, "Coffee Gazette v4.5.1"), /*#__PURE__*/React.createElement("div", {
     className: "settings-row-desc"
   }, "Fetches the latest version of the app from GitHub. Your saved entries won't be affected \u2014 they live in your browser's local storage."), /*#__PURE__*/React.createElement("button", {
     className: "btn-settings-action outline",
@@ -2392,7 +2398,7 @@ function CoffeeLog() {
       ...form,
       instructions: e.target.value
     })
-  }), /*#__PURE__*/React.createElement(TimerPreview, {
+  }), supportsTimer(activeTab) && /*#__PURE__*/React.createElement(TimerPreview, {
     entry: form
   }))), /*#__PURE__*/React.createElement("div", {
     className: "form-actions"
