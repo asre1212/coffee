@@ -1235,7 +1235,7 @@
     .detail-layout,.brew-modal { color:var(--ink); font:17px/1.45 Inter,system-ui,sans-serif; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
     .detail-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:0 }
     .recipe-content { min-width:0; width:100%; max-width:680px; margin:auto }
-    .recipe-top,.recipe-bottom { padding:16px max(18px,env(safe-area-inset-left)) 0 max(18px,env(safe-area-inset-right)) }
+    .recipe-top,.recipe-bottom { padding:16px max(18px,env(safe-area-inset-right)) 0 max(18px,env(safe-area-inset-left)) }
     .recipe-top { padding-top:max(12px,env(safe-area-inset-top)) }
     .recipe-bottom { padding-bottom:max(20px,env(safe-area-inset-bottom)) }
     .detail-layout button,.brew-modal button { font:600 1rem/1.3 Inter,sans-serif; border:1px solid var(--rule); border-radius:12px; min-height:44px; min-width:44px; color:var(--rust); background:var(--paper); padding:8px 12px; cursor:pointer; overflow-wrap:anywhere; max-width:100% }
@@ -1260,12 +1260,6 @@
     .timer-launch button.primary { width:100%; min-height:54px; font-size:1.25rem; background:#245146; margin-bottom:7px }
     .detail-layout button.custom-timer { margin-bottom:10px }
     .recipe-bottom h2.eyebrow { margin-top:6px }
-    @media (min-width:560px) and (orientation:portrait) and (max-width:850px) {
-      .recipe-top .grind { padding:10px 18px; margin-top:8px }
-      .recipe-top .grind strong { font-size:3rem }
-      .recipe-heading,.recipe-top .metrics:not(:empty) { margin-top:8px }
-      .recipe-top .metrics div { font-size:1.5rem }
-    }
     .brew-buttons button { flex:1 1 auto; min-height:50px }
     .recipe-bottom h2 { margin:22px 0 8px }
     .recipe-bottom .detail-instructions-text { font:1.45rem/1.45 Inter,system-ui,sans-serif; color:var(--ink) }
@@ -1290,18 +1284,13 @@
       @keyframes settle { from { transform:scale(1.1) } to { transform:scale(1) } }
     }
     @media (min-width:740px) and (orientation:landscape) {
-      .detail-layout,.running { grid-template-columns:repeat(2,minmax(0,1fr)); gap:36px; grid-template-rows:auto }
-      .recipe-index { display:block; padding:24px 14px; position:sticky; top:0; max-height:100dvh; overflow:auto }
-      .recipe-index button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; text-align:left; margin-top:10px; padding:13px }
-      .recipe-index button[aria-current=true] { background:var(--wash); border-left:5px solid var(--rust) }
-      .recipe-index small { font-size:15px; font-weight:400 }
-      .recipe-content { margin:0 auto }
+      .running { grid-template-columns:repeat(2,minmax(0,1fr)); gap:36px; grid-template-rows:auto }
       .clock-face strong { font-size:min(13vw,9rem) }
       .plan { width:calc(50% - 20px); margin:0 }
     }
     @media (min-width:560px) and (orientation:portrait) and (max-width:850px) {
-      .recipe-content,.running { display:grid; height:100vh; height:100dvh; grid-template-rows:repeat(2,minmax(0,1fr)); gap:36px; grid-template-columns:minmax(0,1fr) }
-      .recipe-top,.recipe-bottom,.clock-face,.timer-controls { overflow:auto; min-height:0 }
+      .running { display:grid; height:100vh; height:100dvh; grid-template-rows:repeat(2,minmax(0,1fr)); gap:36px; grid-template-columns:minmax(0,1fr) }
+      .clock-face,.timer-controls { overflow:auto; min-height:0 }
       .clock-face,.timer-controls { justify-content:safe center }
       .clock-face>* ,.timer-controls>* { flex-shrink:0 }
       .plan { min-height:auto; max-height:calc(50dvh - 18px); overflow:auto; justify-content:flex-start }
@@ -1314,8 +1303,54 @@
     .coffee-row { overflow-wrap:anywhere }
     .timer-shortcut { max-width:42%; overflow-wrap:anywhere }
     .origin-bean-right .timer-shortcut { max-width:100% }
-    .recipe-top .grind strong { font-size:clamp(3.5rem,9vw,5.25rem) }
-    .recipe-top .metrics div { font-size:clamp(1.5rem,4vw,2rem) }
+    /* Keep safe areas outside the grid. Only the grid gap separates columns. */
+    @media (min-width:560px) {
+      .detail-layout {
+        --inset:max(clamp(24px,4vw,52px),env(safe-area-inset-left),env(safe-area-inset-right));
+        padding:max(18px,env(safe-area-inset-top)) var(--inset) max(24px,env(safe-area-inset-bottom));
+        font-size:1rem;
+      }
+      .recipe-content { margin:0 auto }
+      .recipe-top,.recipe-bottom { padding:0 }
+      .recipe-nav { padding-right:max(0px,calc(92px - var(--inset))) }
+      .recipe-nav button,.detail-layout button.custom-timer { font-size:.9375rem }
+      .timer-launch { margin:10px 0 0; padding-right:max(0px,calc(92px - var(--inset))) }
+      .timer-launch button.primary { min-height:46px; margin:0; font-size:1.0625rem }
+      .recipe-heading { margin-top:16px; align-items:baseline; gap:6px 12px }
+      .recipe-heading h1 { flex:1 1 12rem; min-width:0; font-size:clamp(1.375rem,2.6vw,1.625rem); text-wrap:balance }
+      .recipe-heading b,.recipe-top>p,.recipe-bottom footer { font-size:.9375rem }
+      .recipe-top>p { margin-top:5px }
+      .recipe-facts { display:flex; flex-wrap:wrap; align-items:center; gap:12px 18px }
+      .recipe-facts { margin-top:16px }
+      .recipe-top .grind { flex:1 1 8.25rem; min-width:0; padding:10px 12px; margin:0; border-radius:12px }
+      .recipe-top .grind strong { font-size:clamp(2rem,4vw,2.5rem) }
+      .recipe-content .eyebrow { font-size:.75rem; letter-spacing:.065em }
+      .recipe-top .metrics:not(:empty) { flex:3 1 14rem; margin:0; gap:8px; justify-content:space-around }
+      .metrics:empty { display:none }
+      .recipe-top .metrics div { font-size:1.25rem; line-height:1.35 }
+      .metrics .eyebrow { margin-bottom:4px }
+      .recipe-bottom { margin-top:12px }
+      .recipe-bottom h2.eyebrow { margin:0 0 6px }
+      .recipe-bottom .detail-instructions-text { font-size:1.125rem; line-height:1.5 }
+      .recipe-bottom .larger { font-size:1.625rem }
+      .recipe-bottom footer { margin-top:16px; padding-top:10px }
+    }
+    @media (min-width:740px) and (orientation:landscape) {
+      .detail-layout { grid-template-columns:minmax(0,43fr) minmax(0,57fr); gap:clamp(18px,2.5vw,32px) }
+      .recipe-index { display:block; position:sticky; top:max(18px,env(safe-area-inset-top)); max-height:calc(100dvh - 48px); overflow:auto }
+      .detail-layout .recipe-index h2 { font-size:1.625rem; line-height:44px }
+      .recipe-index button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; text-align:left; margin-top:8px; padding:10px 12px; font-size:.9375rem }
+      .recipe-index button[aria-current=true] { background:var(--wash); border-left:4px solid var(--rust) }
+      .recipe-index small { font-size:.875rem; font-weight:400; color:#67594e }
+    }
+    /* Respect a physical hinge when the browser reports separate screens. */
+    @media (horizontal-viewport-segments:2) and (min-width:740px) and (orientation:landscape) {
+      .detail-layout { grid-template-columns:repeat(2,minmax(0,1fr)); gap:calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0) + 24px) }
+    }
+    @media (vertical-viewport-segments:2) and (min-width:560px) {
+      .recipe-content { display:grid; grid-template-rows:calc(env(viewport-segment-height 0 0) - 40px) auto; gap:calc(env(viewport-segment-top 0 1) - env(viewport-segment-bottom 0 0) + 32px) }
+      .recipe-top { overflow:auto }
+    }
     /* One compact column on narrow displays. Keep brew countdown independent. */
     @media (max-width:559px), (max-height:480px) and (max-width:739px) {
       .app:not(.reading) { max-width:100% }
@@ -1377,7 +1412,7 @@
 
   <script src="vendor/react.production.min.js"></script>
   <script src="vendor/react-dom.production.min.js"></script>
-  <script src="auto-backup.js"></script><script src="app.js?v=4.5.1"></script>
+  <script src="auto-backup.js"></script><script src="app.js?v=4.5.2"></script>
   <script>
     if ("serviceWorker" in navigator && location.protocol !== "file:") {
       window.addEventListener("load", function () {

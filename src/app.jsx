@@ -911,22 +911,20 @@
               <button aria-label="Edit Entry" onClick={edit}>Edit</button>
             </div>
             {canTime && <div className="timer-launch">
-              <button type="button" className="primary" onClick={() => setTimer({plan})}
-                aria-describedby="timer-targets">Start timer</button>
-              <div id="timer-targets">{plan
-                ? <>{plan.water} g by <b>{brewClock(plan.pour)}</b> · Drain by <b>{brewClock(plan.drain)}</b></>
-                : "Set water and times before starting."}</div>
+              <button type="button" className="primary" onClick={() => setTimer({plan})}>Start timer</button>
             </div>}
             <div className="recipe-heading">
               <h1 ref={title} tabIndex={-1}>{bean.name}</h1>
               <b>{ratingText(bean.rating)}{bean.rating != null && " / 5"}</b>
             </div>
             <p>{[bean.roaster, ...(bean.countries || []), bean.roast + " roast"].filter(Boolean).join(" · ")}</p>
-            {grind && <div className="grind"><div className="eyebrow">Grind setting</div><strong>{grind}</strong></div>}
-            <div className="metrics">
-              {dose && <div><span className="eyebrow">Coffee</span>{dose} g</div>}
-              {plan && <div><span className="eyebrow">Water</span>{plan.water} g</div>}
-              {temp && <div><span className="eyebrow">Temp</span>{temp}</div>}
+            <div className="recipe-facts">
+              {grind && <div className="grind"><div className="eyebrow">Grind setting</div><strong>{grind}</strong></div>}
+              <div className="metrics">
+                {dose && <div><span className="eyebrow">Coffee</span>{dose} g</div>}
+                {plan && <div><span className="eyebrow">Water</span>{plan.water} g</div>}
+                {temp && <div><span className="eyebrow">Temp</span>{temp}</div>}
+              </div>
             </div>
           </section>
           <section className="recipe-bottom">
@@ -1792,7 +1790,7 @@
                 {/* Refresh */}
                 <div className="settings-row">
                   <div className="settings-row-title">Refresh App</div>
-                  <div className="settings-row-desc">Coffee Gazette v4.5.1</div>
+                  <div className="settings-row-desc">Coffee Gazette v4.5.2</div>
                   <div className="settings-row-desc">
                     Fetches the latest version of the app from GitHub. Your saved entries won't be affected — they live in your browser's local storage.
                   </div>

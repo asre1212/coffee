@@ -1194,16 +1194,15 @@ function RecipeSheet({
     className: "primary",
     onClick: () => setTimer({
       plan
-    }),
-    "aria-describedby": "timer-targets"
-  }, "Start timer"), /*#__PURE__*/React.createElement("div", {
-    id: "timer-targets"
-  }, plan ? /*#__PURE__*/React.createElement(React.Fragment, null, plan.water, " g by ", /*#__PURE__*/React.createElement("b", null, brewClock(plan.pour)), " \xB7 Drain by ", /*#__PURE__*/React.createElement("b", null, brewClock(plan.drain))) : "Set water and times before starting.")), /*#__PURE__*/React.createElement("div", {
+    })
+  }, "Start timer")), /*#__PURE__*/React.createElement("div", {
     className: "recipe-heading"
   }, /*#__PURE__*/React.createElement("h1", {
     ref: title,
     tabIndex: -1
-  }, bean.name), /*#__PURE__*/React.createElement("b", null, ratingText(bean.rating), bean.rating != null && " / 5")), /*#__PURE__*/React.createElement("p", null, [bean.roaster, ...(bean.countries || []), bean.roast + " roast"].filter(Boolean).join(" · ")), grind && /*#__PURE__*/React.createElement("div", {
+  }, bean.name), /*#__PURE__*/React.createElement("b", null, ratingText(bean.rating), bean.rating != null && " / 5")), /*#__PURE__*/React.createElement("p", null, [bean.roaster, ...(bean.countries || []), bean.roast + " roast"].filter(Boolean).join(" · ")), /*#__PURE__*/React.createElement("div", {
+    className: "recipe-facts"
+  }, grind && /*#__PURE__*/React.createElement("div", {
     className: "grind"
   }, /*#__PURE__*/React.createElement("div", {
     className: "eyebrow"
@@ -1215,7 +1214,7 @@ function RecipeSheet({
     className: "eyebrow"
   }, "Water"), plan.water, " g"), temp && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("span", {
     className: "eyebrow"
-  }, "Temp"), temp))), /*#__PURE__*/React.createElement("section", {
+  }, "Temp"), temp)))), /*#__PURE__*/React.createElement("section", {
     className: "recipe-bottom"
   }, canTime && /*#__PURE__*/React.createElement("button", {
     className: "custom-timer",
@@ -2190,7 +2189,7 @@ function CoffeeLog() {
     className: "settings-row-title"
   }, "Refresh App"), /*#__PURE__*/React.createElement("div", {
     className: "settings-row-desc"
-  }, "Coffee Gazette v4.5.1"), /*#__PURE__*/React.createElement("div", {
+  }, "Coffee Gazette v4.5.2"), /*#__PURE__*/React.createElement("div", {
     className: "settings-row-desc"
   }, "Fetches the latest version of the app from GitHub. Your saved entries won't be affected \u2014 they live in your browser's local storage."), /*#__PURE__*/React.createElement("button", {
     className: "btn-settings-action outline",
