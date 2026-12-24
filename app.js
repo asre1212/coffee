@@ -627,7 +627,9 @@ function AllBeansCard({
     className: "origin-method-badge"
   }, bean.roast), extraTags)), /*#__PURE__*/React.createElement("div", {
     className: "origin-bean-right"
-  }, right));
+  }, right, /*#__PURE__*/React.createElement(TimerShortcut, {
+    bean: bean
+  })));
 }
 function AssistantEntries({
   inbox
@@ -854,6 +856,30 @@ function TimerPreview({
     "aria-live": "polite"
   }, plan ? "Timer ready · " + plan.water + " g by " + brewClock(plan.pour) + " · Drain by " + brewClock(plan.drain) : "For an automatic timer, try “300 g water by 2:00, drain at 3:00”. You can also set times manually.");
 }
+
+// Some imported backups use an alternate heading. Read only one
+// unambiguous text field. Never rewrite an entry or parse notebook notes.
+function recipeText(bean) {
+  if (typeof bean.instructions === "string" && bean.instructions.trim()) return bean.instructions;
+  const alternatives = [bean.brewInstructions, bean.brew_instructions, bean.Instructions].filter(value => typeof value === "string" && value.trim());
+  return new Set(alternatives).size === 1 ? alternatives[0] : "";
+}
+function TimerShortcut({
+  bean
+}) {
+  const [timer, setTimer] = useState(null);
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "timer-shortcut",
+    "aria-label": "Timer for " + bean.name,
+    onClick: () => setTimer({
+      plan: readRecipe(recipeText(bean)).plan
+    })
+  }, "Timer"), timer && /*#__PURE__*/React.createElement(BrewTimer, {
+    initial: timer.plan,
+    close: () => setTimer(null)
+  }));
+}
 function RecipeSheet({
   bean,
   method,
@@ -866,12 +892,13 @@ function RecipeSheet({
 }) {
   const [large, setLarge] = useState(false);
   const [timer, setTimer] = useState(null);
+  const instructions = recipeText(bean);
   const {
     grind,
     dose,
     temp,
     plan
-  } = readRecipe(bean.instructions);
+  } = readRecipe(instructions);
   const title = useRef(null);
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
@@ -904,10 +931,20 @@ function RecipeSheet({
     "aria-pressed": large,
     onClick: () => setLarge(!large)
   }, "Aa"), /*#__PURE__*/React.createElement("button", {
-    className: "primary",
     "aria-label": "Edit Entry",
     onClick: edit
   }, "Edit")), /*#__PURE__*/React.createElement("div", {
+    className: "timer-launch"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "primary",
+    onClick: () => setTimer({
+      plan
+    }),
+    "aria-describedby": "timer-targets"
+  }, "Start timer"), /*#__PURE__*/React.createElement("div", {
+    id: "timer-targets"
+  }, plan ? /*#__PURE__*/React.createElement(React.Fragment, null, plan.water, " g by ", /*#__PURE__*/React.createElement("b", null, brewClock(plan.pour)), " \xB7 Drain by ", /*#__PURE__*/React.createElement("b", null, brewClock(plan.drain))) : "Set water and times before starting.")), /*#__PURE__*/React.createElement("div", {
     className: "recipe-heading"
   }, /*#__PURE__*/React.createElement("h1", {
     ref: title,
@@ -926,25 +963,16 @@ function RecipeSheet({
     className: "eyebrow"
   }, "Temp"), temp))), /*#__PURE__*/React.createElement("section", {
     className: "recipe-bottom"
-  }, plan && /*#__PURE__*/React.createElement("div", {
-    className: "targets"
-  }, "Pour by ", /*#__PURE__*/React.createElement("b", null, brewClock(plan.pour)), " \xB7 Drain by ", /*#__PURE__*/React.createElement("b", null, brewClock(plan.drain))), /*#__PURE__*/React.createElement("div", {
-    className: "brew-buttons"
   }, plan && /*#__PURE__*/React.createElement("button", {
-    className: "primary",
-    onClick: () => setTimer({
-      plan
-    })
-  }, "Start timer"), /*#__PURE__*/React.createElement("button", {
-    className: plan ? "" : "primary",
+    className: "custom-timer",
     onClick: () => setTimer({
       plan: null
     })
-  }, plan ? "Custom timer" : "Set timer")), /*#__PURE__*/React.createElement("h2", {
+  }, "Custom timer"), /*#__PURE__*/React.createElement("h2", {
     className: "eyebrow"
   }, "Brew instructions"), /*#__PURE__*/React.createElement("div", {
     className: "detail-instructions-text" + (large ? " larger" : "")
-  }, bean.instructions || "Choose Edit to add instructions."), /*#__PURE__*/React.createElement("footer", null, /*#__PURE__*/React.createElement("span", null, bean.caffeine === "unspecified" ? "Caffeine unknown" : bean.caffeine === "decaf" ? "Decaf" : "Caffeinated", bean.altitude && " · " + bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " MASL" : "")), /*#__PURE__*/React.createElement("button", {
+  }, instructions || "Choose Edit to add instructions."), /*#__PURE__*/React.createElement("footer", null, /*#__PURE__*/React.createElement("span", null, bean.caffeine === "unspecified" ? "Caffeine unknown" : bean.caffeine === "decaf" ? "Decaf" : "Caffeinated", bean.altitude && " · " + bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " MASL" : "")), /*#__PURE__*/React.createElement("button", {
     className: "btn-delete",
     onClick: remove
   }, confirmDelete ? "Tap again to delete" : "Delete")))), timer && /*#__PURE__*/React.createElement(BrewTimer, {
@@ -1723,7 +1751,9 @@ function CoffeeLog() {
   }, /*#__PURE__*/React.createElement("span", {
     className: `roast-dot ${roast}`
   }), roast.toUpperCase(), " ROAST \xB7 ", beans.length, " ", beans.length === 1 ? "ENTRY" : "ENTRIES"), beans.map(bean => /*#__PURE__*/React.createElement("div", {
-    key: bean.id,
+    className: "coffee-row",
+    key: bean.id
+  }, /*#__PURE__*/React.createElement("div", {
     className: "bean-card",
     "data-entry-id": bean.id,
     role: "button",
@@ -1746,7 +1776,9 @@ function CoffeeLog() {
     className: "rating-num"
   }, ratingText(bean.rating)))), /*#__PURE__*/React.createElement("div", {
     className: "bean-roaster"
-  }, [bean.roaster, ...(bean.countries || []), bean.altitude && bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " m" : ""), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · ")))))), /*#__PURE__*/React.createElement("div", {
+  }, [bean.roaster, ...(bean.countries || []), bean.altitude && bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " m" : ""), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · "))), /*#__PURE__*/React.createElement(TimerShortcut, {
+    bean: bean
+  }))))), /*#__PURE__*/React.createElement("div", {
     className: "notes-section"
   }, /*#__PURE__*/React.createElement("button", {
     className: "notes-header",
@@ -1863,6 +1895,8 @@ function CoffeeLog() {
   }, /*#__PURE__*/React.createElement("div", {
     className: "settings-row-title"
   }, "Refresh App"), /*#__PURE__*/React.createElement("div", {
+    className: "settings-row-desc"
+  }, "Coffee Gazette v4.3.1"), /*#__PURE__*/React.createElement("div", {
     className: "settings-row-desc"
   }, "Fetches the latest version of the app from GitHub. Your saved entries won't be affected \u2014 they live in your browser's local storage."), /*#__PURE__*/React.createElement("button", {
     className: "btn-settings-action outline",

@@ -528,7 +528,7 @@
               {extraTags}
             </div>
           </div>
-          <div className="origin-bean-right">{right}</div>
+          <div className="origin-bean-right">{right}<TimerShortcut bean={bean} /></div>
         </div>
       );
     }
@@ -690,10 +690,29 @@
         : "For an automatic timer, try “300 g water by 2:00, drain at 3:00”. You can also set times manually."}</p>;
     }
 
+    // Some imported backups use an alternate heading. Read only one
+    // unambiguous text field. Never rewrite an entry or parse notebook notes.
+    function recipeText(bean) {
+      if (typeof bean.instructions === "string" && bean.instructions.trim()) return bean.instructions;
+      const alternatives = [bean.brewInstructions, bean.brew_instructions, bean.Instructions]
+        .filter(value => typeof value === "string" && value.trim());
+      return new Set(alternatives).size === 1 ? alternatives[0] : "";
+    }
+
+    function TimerShortcut({bean}) {
+      const [timer, setTimer] = useState(null);
+      return <>
+        <button type="button" className="timer-shortcut" aria-label={"Timer for " + bean.name}
+          onClick={() => setTimer({plan:readRecipe(recipeText(bean)).plan})}>Timer</button>
+        {timer && <BrewTimer initial={timer.plan} close={() => setTimer(null)} />}
+      </>;
+    }
+
     function RecipeSheet({bean, method, entries, select, back, edit, remove, confirmDelete}) {
       const [large, setLarge] = useState(false);
       const [timer, setTimer] = useState(null);
-      const {grind, dose, temp, plan} = readRecipe(bean.instructions);
+      const instructions = recipeText(bean);
+      const {grind, dose, temp, plan} = readRecipe(instructions);
       const title = useRef(null);
       useLayoutEffect(() => {
         window.scrollTo(0,0);
@@ -714,7 +733,14 @@
             <div className="recipe-nav">
               <button onClick={back}>← Back to {method}</button>
               <button aria-label="Larger recipe text" aria-pressed={large} onClick={() => setLarge(!large)}>Aa</button>
-              <button className="primary" aria-label="Edit Entry" onClick={edit}>Edit</button>
+              <button aria-label="Edit Entry" onClick={edit}>Edit</button>
+            </div>
+            <div className="timer-launch">
+              <button type="button" className="primary" onClick={() => setTimer({plan})}
+                aria-describedby="timer-targets">Start timer</button>
+              <div id="timer-targets">{plan
+                ? <>{plan.water} g by <b>{brewClock(plan.pour)}</b> · Drain by <b>{brewClock(plan.drain)}</b></>
+                : "Set water and times before starting."}</div>
             </div>
             <div className="recipe-heading">
               <h1 ref={title} tabIndex={-1}>{bean.name}</h1>
@@ -729,13 +755,9 @@
             </div>
           </section>
           <section className="recipe-bottom">
-            {plan && <div className="targets">Pour by <b>{brewClock(plan.pour)}</b> · Drain by <b>{brewClock(plan.drain)}</b></div>}
-            <div className="brew-buttons">
-              {plan && <button className="primary" onClick={() => setTimer({plan})}>Start timer</button>}
-              <button className={plan ? "" : "primary"} onClick={() => setTimer({plan:null})}>{plan ? "Custom timer" : "Set timer"}</button>
-            </div>
+            {plan && <button className="custom-timer" onClick={() => setTimer({plan:null})}>Custom timer</button>}
             <h2 className="eyebrow">Brew instructions</h2>
-            <div className={"detail-instructions-text" + (large ? " larger" : "")}>{bean.instructions || "Choose Edit to add instructions."}</div>
+            <div className={"detail-instructions-text" + (large ? " larger" : "")}>{instructions || "Choose Edit to add instructions."}</div>
             <footer>
               <span>{bean.caffeine === "unspecified" ? "Caffeine unknown" : bean.caffeine === "decaf" ? "Decaf" : "Caffeinated"}{bean.altitude && " · " + bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " MASL" : "")}</span>
               <button className="btn-delete" onClick={remove}>{confirmDelete ? "Tap again to delete" : "Delete"}</button>
@@ -1434,28 +1456,30 @@
                       {roast.toUpperCase()} ROAST · {beans.length} {beans.length === 1 ? "ENTRY" : "ENTRIES"}
                     </div>
                     {beans.map((bean) => (
-                      <div
-                        key={bean.id}
-                        className="bean-card"
-                        data-entry-id={bean.id}
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`${bean.name}${bean.roaster ? `, ${bean.roaster}` : ""} — view details`}
-                        onClick={() => readEntry(bean.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            readEntry(bean.id);
-                          }
-                        }}
-                      >
-                        <div className="bean-card-header">
-                          <div className="bean-name">{bean.name}</div>
-                          <div className="rating-display">
-                            <span className="rating-num">{ratingText(bean.rating)}</span>
+                      <div className="coffee-row" key={bean.id}>
+                        <div
+                          className="bean-card"
+                          data-entry-id={bean.id}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`${bean.name}${bean.roaster ? `, ${bean.roaster}` : ""} — view details`}
+                          onClick={() => readEntry(bean.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              readEntry(bean.id);
+                            }
+                          }}
+                        >
+                          <div className="bean-card-header">
+                            <div className="bean-name">{bean.name}</div>
+                            <div className="rating-display">
+                              <span className="rating-num">{ratingText(bean.rating)}</span>
+                            </div>
                           </div>
+                          <div className="bean-roaster">{[bean.roaster, ...(bean.countries || []), bean.altitude && (bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " m" : "")), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · ")}</div>
                         </div>
-                        <div className="bean-roaster">{[bean.roaster, ...(bean.countries || []), bean.altitude && (bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " m" : "")), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · ")}</div>
+                        <TimerShortcut bean={bean} />
                       </div>
                     ))}
                   </div>
@@ -1570,6 +1594,7 @@
                 {/* Refresh */}
                 <div className="settings-row">
                   <div className="settings-row-title">Refresh App</div>
+                  <div className="settings-row-desc">Coffee Gazette v4.3.1</div>
                   <div className="settings-row-desc">
                     Fetches the latest version of the app from GitHub. Your saved entries won't be affected — they live in your browser's local storage.
                   </div>

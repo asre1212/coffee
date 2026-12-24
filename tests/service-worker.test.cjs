@@ -64,3 +64,12 @@ test('delivery endpoints and non-GET requests bypass caching', () => {
     w.handlers.fetch({ request: { url, method, mode: 'navigate' }, respondWith: () => assert.fail('must bypass') });
   }
 });
+
+test('a previous cache-first worker cannot reuse the old timerless app.js', () => {
+  const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
+  const sw = fs.readFileSync(require.resolve('../sw.js'), 'utf8');
+  const version = sw.match(/CACHE_NAME = "coffee-gazette-v([^"]+)"/)[1];
+  const script = 'app.js?v=' + version;
+  assert.ok(html.includes('src="' + script + '"'));
+  assert.ok(sw.includes('"./' + script + '"'), 'also precache the exact offline bundle');
+});
