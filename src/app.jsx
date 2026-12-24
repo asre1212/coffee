@@ -71,9 +71,15 @@
       };
 
       BREW_METHODS.forEach(method => {
-        normalized[method.key] = Array.isArray(base[method.key])
-          ? base[method.key].map(normalizeEntry)
-          : [];
+        const ids = new Set();
+        const entries = Array.isArray(base[method.key]) ? base[method.key] : [];
+        normalized[method.key] = entries.map(rawEntry => {
+          const entry = normalizeEntry(rawEntry);
+          // A duplicate imported ID must never redirect an edit or deletion.
+          if (ids.has(String(entry.id))) entry.id = makeEntryId();
+          ids.add(String(entry.id));
+          return prepareTimer(entry);
+        });
       });
 
       beans.forEach(bean => {
@@ -438,6 +444,7 @@
       const toRows = (entries, method) =>
         entries.map(entry => {
           const b = withBeanFacts(entry, beansById);
+          const {plan} = timerFor(b);
           return ({
           "Method":          method,
           "Bean Name":       b.name,
@@ -447,13 +454,16 @@
           "Origin":          (b.countries || []).join(", "),
           "Altitude (MASL)": b.altitude || "",
           "Rating":          b.rating,
-          "Instructions":    b.instructions || "",
+          "Instructions":    recipeText(b),
+          "Water (g)":       plan?.water ?? "",
+          "Pour by (s)":     plan?.pour ?? "",
+          "Drain by (s)":    plan?.drain ?? "",
         });
       });
 
       const allRows = BREW_METHODS.flatMap(method => toRows(normalized[method.key], method.label));
 
-      const COLS = [10,22,20,12,13,30,16,8,40];
+      const COLS = [10,22,20,12,13,30,16,8,40,13,14,15];
 
       const wb = XLSX.utils.book_new();
 
@@ -510,7 +520,7 @@
       return BREW_METHODS.flatMap(method =>
         (data[method.key] || []).map(entry => ({
           ...withBeanFacts(entry, beansById),
-          method: method.label,
+          method: method.label, timerMethod:method.key,
         }))
       );
     }
@@ -567,7 +577,7 @@
         .replace(/\s+(?:and\s+)?(?=(?:drain|drawdown|finish|complete|total time)\b)/g, ";")
         .replace(/(\d)\s*min(?:ute)?s?,\s*(?=\d+\s*s)/g, "$1 min ");
       const lines = text.split(/[,;|\n!]|[.](?!\d)/).map(s => s.trim()).filter(Boolean);
-      const found = {grind:[], dose:[], temp:[], pour:[], drain:[]};
+      const found = {grind:[], dose:[], temp:[], pour:[], drain:[], weights:[], deadlines:[]};
       // Additional pours, relative times and negated instructions need human review.
       let uncertain = /\b(?:not|never|don.t|after|additional|later|more|minus)\b/.test(text);
       for (const line of lines) {
@@ -575,13 +585,21 @@
         if ((m = /^grind(?:er)?(?: setting)?\s*[:=]?\s*(\d{1,3}(?:\.\d{1,3})?(?: clicks?)?|(?:medium[- ])?(?:fine|coarse)|medium)$/.exec(line))) found.grind.push(m[1]);
         else if ((m = /^(?:(?:dose|coffee)\s*[:=]?\s*)?(\d{1,3}(?:\.\d+)?)\s*g(?:rams?)?(?: (?:coffee|dose|beans))?$/.exec(line))) found.dose.push(m[1]);
         else if ((m = /^(?:water\s*[:=]?\s*)?(\d{2,3}(?:\.\d+)?)\s*°?\s*([fc])(?: water)?$/.exec(line))) found.temp.push(m[1]+"°"+m[2].toUpperCase());
-        else if ((m = /^(?:(pour(?: water)?(?: to)?|water|total water)\s*[:=]?\s*)?(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?(?:\s+(water|total))?\s+(?:by|at)\s+(.+)$/.exec(line)) && (m[1] || m[3])) {
+        else if ((m = /^(?:(pour(?: water)?(?: to)?|water|total water)\s*[:=]?\s*)?(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?(?:\s+(water|total))?\s+(?:by|at|in)\s+(.+)$/.exec(line)) && (m[1] || m[3])) {
           found.pour.push([m[2],m[4]]);
+        } else if ((m = /^(?:(?:total )?water\s*[:=]?\s*(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?|(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?\s+(?:total )?water)$/.exec(line))) {
+          found.weights.push(m[1] || m[2]);
+        } else if ((m = /^(?:pour by|pour time|finish pouring by)\s*[:=]?\s*(.+)$/.exec(line))) {
+          found.deadlines.push(m[1]);
         } else if ((m = /^(?:drain(?:age| down)?|drawdown|finish|complete|total(?: brew)? time)\s*(?:by|at|[:=])?\s*(.+)$/.exec(line))) {
           found.drain.push(m[1]);
         } else if (/\d\s*(?:g\b|grams?|ml|:|s\b|sec|min|m\b)|\b(?:pour|bloom|add|another|drain|drawdown|plus|instead|skip|or|subtract|extra)\b|\+/.test(line)) uncertain = true;
       }
       const one = items => items.length === 1 ? items[0] : null;
+      if (found.weights.length || found.deadlines.length) {
+        if (found.pour.length || found.weights.length > 1 || found.deadlines.length > 1) uncertain = true;
+        else found.pour.push([one(found.weights),one(found.deadlines) || ""]);
+      }
       const pour = one(found.pour), end = one(found.drain);
       const dose = one(found.dose);
       // A lone weight is a dose only in the grind / dose / temperature convention.
@@ -589,8 +607,15 @@
       const bare = doseIndex >= 0;
       if (bare && (!/^grind/.test(lines[doseIndex-1]) || !one(found.temp) || !one(found.grind)
         || !pour || Number(dose) <= 0 || Number(dose) >= Number(pour[0]) || Number(dose) > 60)) uncertain = true;
-      const plan = !uncertain && found.dose.length <= 1 && pour && end ? brewPlan(...pour,end) : null;
-      return {grind:one(found.grind), temp:one(found.temp), dose:bare && !plan ? null : dose, plan};
+      const plan = !uncertain && found.dose.length <= 1 && pour?.[0] && end ? brewPlan(...pour,end) : null;
+      const result = {grind:one(found.grind), temp:one(found.temp), dose:bare && !plan ? null : dose, plan};
+      if (!plan && !uncertain) {
+        const water = Number(pour?.[0]);
+        const target = pour && brewSeconds(pour[1]);
+        const drain = end && brewSeconds(end);
+        result.partial = {water:water > 0 ? water : null, pour:target, drain:drain > (target || 0) ? drain : null};
+      }
+      return result;
     }
 
     // Use a single absolute timeline. Background tabs can skip arbitrary ticks.
@@ -602,7 +627,53 @@
       return {stage:"Brew complete", left:0, elapsed:plan.drain};
     }
 
-    function BrewTimer({initial, close}) {
+    // Each entry owns its own plan, even when several methods share a bean.
+    // A compact change detector keeps deleted tasting notes out of timer metadata.
+    function timerSource(entry) {
+      const text = recipeText(entry).trim().replace(/\r\n?/g, "\n");
+      let a = 2166136261, b = 5381;
+      for (let i = 0; i < text.length; i++) {
+        a = Math.imul(a ^ text.charCodeAt(i), 16777619);
+        b = Math.imul(b, 33) ^ text.charCodeAt(i);
+      }
+      return [text.length, a >>> 0, b >>> 0].join("-");
+    }
+
+    function validatedPlan(value) {
+      if (!value || typeof value.water !== "number" || !Number.isInteger(value.pour)
+          || !Number.isInteger(value.drain)) return null;
+      return brewPlan(String(value.water), value.pour + "s", value.drain + "s");
+    }
+
+    function prepareTimer(entry) {
+      const previous = entry.brewTimer;
+      if (previous && previous.version !== 1) return entry;
+      const automatic = readRecipe(recipeText(entry)).plan;
+      if (!automatic && !previous?.automatic) return entry;
+      const timer = {...previous, version:1};
+      if (automatic) timer.automatic = {...automatic, source:timerSource(entry)};
+      else delete timer.automatic;
+      return {...entry, brewTimer:timer};
+    }
+
+    function timerFor(entry) {
+      const saved = entry.brewTimer?.version === 1 ? entry.brewTimer : {};
+      const source = timerSource(entry);
+      const manual = validatedPlan(saved.manual);
+      if (manual && saved.manual.source === source) return {plan:manual, manual:true};
+      const automatic = saved.automatic?.source === source && validatedPlan(saved.automatic);
+      return {plan:automatic || readRecipe(recipeText(entry)).plan, previous:manual};
+    }
+
+    const SaveTimer = React.createContext(null);
+
+
+    function BrewTimer({bean, initial, editing, close}) {
+      const saveTimer = React.useContext(SaveTimer);
+      const [saving,setSaving] = useState(false);
+      const {plan:current,previous} = timerFor(bean);
+      const [draft,setDraft] = useState(() => current || readRecipe(recipeText(bean)).partial || {});
+      const [revision,setRevision] = useState(0);
       const dialog = useRef(null);
       const [plan, setPlan] = useState(initial);
       const [origin, setOrigin] = useState(() => Date.now() + 2000);
@@ -644,22 +715,41 @@
         if (paused === null) setPaused(stamp);
         else { setOrigin(origin + stamp - paused); setNow(stamp); setPaused(null); }
       };
-      const submit = event => {
+      const submit = async event => {
+        if (saving) { event.preventDefault(); return; }
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
         const next = brewPlan(fields.get("grams").trim(), fields.get("pour"), fields.get("drain"));
         if (!next) return setError("Enter positive grams and valid times. Drain must finish after pouring. Use m:ss or seconds such as 100s.");
-        setPlan(next); restart();
+        const saveOnly = event.nativeEvent.submitter?.value === "save";
+        setSaving(true);
+        try {
+          await saveTimer(bean, next, () => !!dialog.current?.open);
+          if (!dialog.current?.open) return;
+          if (saveOnly) return close();
+          setPlan(next); restart();
+        } catch (problem) {
+          setError(problem.message);
+        } finally { setSaving(false); }
       };
       return <dialog className="brew-modal" ref={dialog} aria-label="Brew timer" onCancel={close}>
         {!plan ? <form className="plan" onSubmit={submit}>
-          <h2>Set brew timer</h2>
-          <p>Use the final water weight and both times from the start of brewing. This won’t change your recipe.</p>
-          <label>Total water (g)<input name="grams" required inputMode="decimal" /></label>
-          <label>Finish pouring (m:ss)<input name="pour" required placeholder="m:ss" /></label>
-          <label>Finish draining (m:ss)<input name="drain" required placeholder="m:ss" /></label>
+          <h2>{editing ? "Edit timer plan" : "Set brew timer"}</h2>
+          <p>For {bean.name}. Both times count from brew start.</p>
+          {previous && <button type="button" disabled={saving} onClick={() => {
+            setDraft(previous); setRevision(n=>n+1); setError("");
+          }}>Use previous plan · {previous.water} g · {brewClock(previous.pour)} / {brewClock(previous.drain)}</button>}
+          <fieldset key={revision} disabled={saving}>
+            <label>Total water (g)<input name="grams" required inputMode="decimal" defaultValue={draft.water ?? ""} /></label>
+            <label>Finish pouring (m:ss)<input name="pour" required placeholder="m:ss" defaultValue={draft.pour ? brewClock(draft.pour) : ""} /></label>
+            <label>Finish draining (m:ss)<input name="drain" required placeholder="m:ss" defaultValue={draft.drain ? brewClock(draft.drain) : ""} /></label>
+          </fieldset>
           {error && <p role="alert">{error}</p>}
-          <div className="brew-buttons"><button type="button" onClick={close}>Cancel</button><button className="primary">Start timer</button></div>
+          <div className="brew-buttons">
+            <button type="button" disabled={saving} onClick={close}>Cancel</button>
+            {editing && <button type="submit" value="save" disabled={saving}>Save</button>}
+            <button className="primary" disabled={saving} value="start">{saving ? "Saving…" : "Save & start"}</button>
+          </div>
         </form> : <div className="running">
           <section className={"clock-face" + (draining ? " draining" : "")}>
             <p className="eyebrow">Coffee Gazette &nbsp; / &nbsp; Brew timer</p>
@@ -683,8 +773,10 @@
       </dialog>;
     }
 
-    function TimerPreview({text}) {
-      const {plan} = readRecipe(text);
+    function TimerPreview({entry}) {
+      const {plan,previous,manual} = timerFor(entry);
+      if (previous) return <p className="timer-preview">Instructions changed. {plan ? "The new times will be used." : "Review the timer before brewing."} Your previous manual plan is available in Edit timer plan.</p>;
+      if (manual) return <p className="timer-preview">Saved timer · {plan.water} g by {brewClock(plan.pour)} · Drain by {brewClock(plan.drain)}</p>;
       return <p className="timer-preview" aria-live="polite">{plan
         ? "Timer ready · " + plan.water + " g by " + brewClock(plan.pour) + " · Drain by " + brewClock(plan.drain)
         : "For an automatic timer, try “300 g water by 2:00, drain at 3:00”. You can also set times manually."}</p>;
@@ -703,8 +795,8 @@
       const [timer, setTimer] = useState(null);
       return <>
         <button type="button" className="timer-shortcut" aria-label={"Timer for " + bean.name}
-          onClick={() => setTimer({plan:readRecipe(recipeText(bean)).plan})}>Timer</button>
-        {timer && <BrewTimer initial={timer.plan} close={() => setTimer(null)} />}
+          onClick={() => setTimer({plan:timerFor(bean).plan})}>Timer</button>
+        {timer && <BrewTimer bean={bean} editing={timer.editing} initial={timer.plan} close={() => setTimer(null)} />}
       </>;
     }
 
@@ -712,7 +804,8 @@
       const [large, setLarge] = useState(false);
       const [timer, setTimer] = useState(null);
       const instructions = recipeText(bean);
-      const {grind, dose, temp, plan} = readRecipe(instructions);
+      const {grind, dose, temp} = readRecipe(instructions);
+      const {plan,previous} = timerFor(bean);
       const title = useRef(null);
       useLayoutEffect(() => {
         window.scrollTo(0,0);
@@ -755,7 +848,8 @@
             </div>
           </section>
           <section className="recipe-bottom">
-            {plan && <button className="custom-timer" onClick={() => setTimer({plan:null})}>Custom timer</button>}
+            <button className="custom-timer" onClick={() => setTimer({plan:null,editing:true})}>Edit timer plan</button>
+            {previous && <p className="timer-preview">Instructions changed. Your previous manual plan is available in Edit timer plan.</p>}
             <h2 className="eyebrow">Brew instructions</h2>
             <div className={"detail-instructions-text" + (large ? " larger" : "")}>{instructions || "Choose Edit to add instructions."}</div>
             <footer>
@@ -764,7 +858,7 @@
             </footer>
           </section>
         </article>
-        {timer && <BrewTimer initial={timer.plan} close={() => setTimer(null)} />}
+        {timer && <BrewTimer bean={bean} editing={timer.editing} initial={timer.plan} close={() => setTimer(null)} />}
       </div>;
     }
 
@@ -1055,7 +1149,7 @@
       const linkedBeanOptions = (data.beans || []).slice().sort((a, b) =>
         `${a.name} ${a.roaster}`.localeCompare(`${b.name} ${b.roaster}`)
       );
-      const currentBeans = (data[activeTab] || []).map(entry => withBeanFacts(entry, beansById));
+      const currentBeans = (data[activeTab] || []).map(entry => ({...withBeanFacts(entry, beansById), timerMethod:activeTab}));
 
       const searchQuery = search.trim().toLowerCase();
       const visibleBeans = searchQuery
@@ -1106,6 +1200,27 @@
           if (!lock) { const error = new Error("Another save is in progress."); error.code = "BUSY"; throw error; }
           return action();
         });
+      };
+      const saveTimer = async (bean, plan, isOpen) => {
+        const method = bean.timerMethod;
+        const rows = data[method];
+        const index = rows.findIndex(row => row.id === bean.id);
+        const entry = rows[index];
+        if (!entry || timerSource(entry) !== timerSource(bean))
+          throw new Error("This recipe changed. Close the timer and reopen the entry.");
+        if (entry.brewTimer && entry.brewTimer.version !== 1)
+          throw new Error("This timer uses a newer format. Update Coffee Gazette before editing it.");
+        const manual = {...plan, source:timerSource(entry)};
+        const updated = {...entry, brewTimer:{...entry.brewTimer, version:1, manual}};
+        const next = {...data, [method]:rows.map((row,i)=>i === index ? updated : row)};
+        try {
+          await commitEditor(next, expectedPrimary, () => isOpen() && importView.current === data);
+        } catch (error) {
+          throw new Error(error.code === "CONFLICT" || error.code === "DRAFT_CHANGED"
+            ? "The journal changed. Your timer was not saved. Reopen the latest entry before trying again."
+            : "Could not save this timer. Check storage and try again. Your values are still here.");
+        }
+        setData(next);
       };
       const saveForm = async () => {
         if (formSaving || !form.name.trim()) return;
@@ -1219,6 +1334,7 @@
       );
 
       return (
+        <SaveTimer.Provider value={saveTimer}>
         <div className={detailBean ? "app reading" : "app"}>
           {!showForm && saveFeedback()}
           {/* Masthead */}
@@ -1477,7 +1593,7 @@
                               <span className="rating-num">{ratingText(bean.rating)}</span>
                             </div>
                           </div>
-                          <div className="bean-roaster">{[bean.roaster, ...(bean.countries || []), bean.altitude && (bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " m" : "")), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · ")}</div>
+                          <div className="bean-roaster">{[bean.roaster, ...(bean.countries || []), bean.altitude && (bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? "\u00a0m" : "")), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · ")}</div>
                         </div>
                         <TimerShortcut bean={bean} />
                       </div>
@@ -1594,7 +1710,7 @@
                 {/* Refresh */}
                 <div className="settings-row">
                   <div className="settings-row-title">Refresh App</div>
-                  <div className="settings-row-desc">Coffee Gazette v4.3.1</div>
+                  <div className="settings-row-desc">Coffee Gazette v4.4.0</div>
                   <div className="settings-row-desc">
                     Fetches the latest version of the app from GitHub. Your saved entries won't be affected — they live in your browser's local storage.
                   </div>
@@ -1771,7 +1887,7 @@
                       value={form.instructions}
                       onChange={(e) => setForm({ ...form, instructions: e.target.value })}
                     />
-                    <TimerPreview text={form.instructions} />
+                    <TimerPreview entry={form} />
                   </div>
                 </div>
 
@@ -1785,6 +1901,7 @@
             </div>
           )}
         </div>
+        </SaveTimer.Provider>
       );
     }
 

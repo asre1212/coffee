@@ -202,9 +202,18 @@ in the form and the sheet both read the original text. No storage migration is
 needed. A plain gram weight immediately after the grind is treated as a likely
 dose only with a temperature, distinct water target and matching timing context.
 
-Check the targets before starting. Use Custom timer to override them or Start
-timer for incomplete or multi-pour recipes. Enter total grams and elapsed
-deadlines, not increments. These settings last for one session. After two
+Start timer uses the current plan immediately. For missing or conflicting
+targets, fill in total water and the two elapsed deadlines and use Save & start.
+Edit timer plan lets you correct the values without editing the recipe. Automatic
+and manual plans live in optional versioned brewTimer metadata on each entry,
+including in JSON and folder backups. No setup is shared across brew methods.
+A manual override applies to its original instructions. After an instruction
+change the app uses the new explicit targets, or asks for missing values. The
+previous manual values remain available for review until replaced. Manual
+values entered before v4.4.0 were session-only and cannot be recovered.
+
+The compact layout uses smaller text under 560 CSS pixels, with a separate
+wide recipe layout and a large countdown in both. After two
 preparation seconds, the countdown runs to the pour deadline, then counts down
 the remaining time to the total drain deadline. Weights are targets, not sensor
 readings. Keep the app open for live cues. Returning from a suspended tab

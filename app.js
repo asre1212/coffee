@@ -89,7 +89,15 @@ function normalizeData(raw) {
     notes: typeof base.notes === "string" ? base.notes : ""
   };
   BREW_METHODS.forEach(method => {
-    normalized[method.key] = Array.isArray(base[method.key]) ? base[method.key].map(normalizeEntry) : [];
+    const ids = new Set();
+    const entries = Array.isArray(base[method.key]) ? base[method.key] : [];
+    normalized[method.key] = entries.map(rawEntry => {
+      const entry = normalizeEntry(rawEntry);
+      // A duplicate imported ID must never redirect an edit or deletion.
+      if (ids.has(String(entry.id))) entry.id = makeEntryId();
+      ids.add(String(entry.id));
+      return prepareTimer(entry);
+    });
   });
   beans.forEach(bean => {
     const key = [(bean.name || "").trim().toLowerCase(), (bean.roaster || "").trim().toLowerCase()].join("|");
@@ -534,6 +542,9 @@ async function exportToExcel(data) {
   const beansById = Object.fromEntries((normalized.beans || []).map(bean => [bean.id, bean]));
   const toRows = (entries, method) => entries.map(entry => {
     const b = withBeanFacts(entry, beansById);
+    const {
+      plan
+    } = timerFor(b);
     return {
       "Method": method,
       "Bean Name": b.name,
@@ -543,11 +554,14 @@ async function exportToExcel(data) {
       "Origin": (b.countries || []).join(", "),
       "Altitude (MASL)": b.altitude || "",
       "Rating": b.rating,
-      "Instructions": b.instructions || ""
+      "Instructions": recipeText(b),
+      "Water (g)": plan?.water ?? "",
+      "Pour by (s)": plan?.pour ?? "",
+      "Drain by (s)": plan?.drain ?? ""
     };
   });
   const allRows = BREW_METHODS.flatMap(method => toRows(normalized[method.key], method.label));
-  const COLS = [10, 22, 20, 12, 13, 30, 16, 8, 40];
+  const COLS = [10, 22, 20, 12, 13, 30, 16, 8, 40, 13, 14, 15];
   const wb = XLSX.utils.book_new();
 
   // Sheet 1 — All beans
@@ -601,7 +615,8 @@ function importData(file, onSuccess, onError) {
 function collectAllBeans(data, beansById) {
   return BREW_METHODS.flatMap(method => (data[method.key] || []).map(entry => ({
     ...withBeanFacts(entry, beansById),
-    method: method.label
+    method: method.label,
+    timerMethod: method.key
   })));
 }
 
@@ -674,19 +689,28 @@ function readRecipe(raw = "") {
     dose: [],
     temp: [],
     pour: [],
-    drain: []
+    drain: [],
+    weights: [],
+    deadlines: []
   };
   // Additional pours, relative times and negated instructions need human review.
   let uncertain = /\b(?:not|never|don.t|after|additional|later|more|minus)\b/.test(text);
   for (const line of lines) {
     let m;
-    if (m = /^grind(?:er)?(?: setting)?\s*[:=]?\s*(\d{1,3}(?:\.\d{1,3})?(?: clicks?)?|(?:medium[- ])?(?:fine|coarse)|medium)$/.exec(line)) found.grind.push(m[1]);else if (m = /^(?:(?:dose|coffee)\s*[:=]?\s*)?(\d{1,3}(?:\.\d+)?)\s*g(?:rams?)?(?: (?:coffee|dose|beans))?$/.exec(line)) found.dose.push(m[1]);else if (m = /^(?:water\s*[:=]?\s*)?(\d{2,3}(?:\.\d+)?)\s*°?\s*([fc])(?: water)?$/.exec(line)) found.temp.push(m[1] + "°" + m[2].toUpperCase());else if ((m = /^(?:(pour(?: water)?(?: to)?|water|total water)\s*[:=]?\s*)?(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?(?:\s+(water|total))?\s+(?:by|at)\s+(.+)$/.exec(line)) && (m[1] || m[3])) {
+    if (m = /^grind(?:er)?(?: setting)?\s*[:=]?\s*(\d{1,3}(?:\.\d{1,3})?(?: clicks?)?|(?:medium[- ])?(?:fine|coarse)|medium)$/.exec(line)) found.grind.push(m[1]);else if (m = /^(?:(?:dose|coffee)\s*[:=]?\s*)?(\d{1,3}(?:\.\d+)?)\s*g(?:rams?)?(?: (?:coffee|dose|beans))?$/.exec(line)) found.dose.push(m[1]);else if (m = /^(?:water\s*[:=]?\s*)?(\d{2,3}(?:\.\d+)?)\s*°?\s*([fc])(?: water)?$/.exec(line)) found.temp.push(m[1] + "°" + m[2].toUpperCase());else if ((m = /^(?:(pour(?: water)?(?: to)?|water|total water)\s*[:=]?\s*)?(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?(?:\s+(water|total))?\s+(?:by|at|in)\s+(.+)$/.exec(line)) && (m[1] || m[3])) {
       found.pour.push([m[2], m[4]]);
+    } else if (m = /^(?:(?:total )?water\s*[:=]?\s*(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?|(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?\s+(?:total )?water)$/.exec(line)) {
+      found.weights.push(m[1] || m[2]);
+    } else if (m = /^(?:pour by|pour time|finish pouring by)\s*[:=]?\s*(.+)$/.exec(line)) {
+      found.deadlines.push(m[1]);
     } else if (m = /^(?:drain(?:age| down)?|drawdown|finish|complete|total(?: brew)? time)\s*(?:by|at|[:=])?\s*(.+)$/.exec(line)) {
       found.drain.push(m[1]);
     } else if (/\d\s*(?:g\b|grams?|ml|:|s\b|sec|min|m\b)|\b(?:pour|bloom|add|another|drain|drawdown|plus|instead|skip|or|subtract|extra)\b|\+/.test(line)) uncertain = true;
   }
   const one = items => items.length === 1 ? items[0] : null;
+  if (found.weights.length || found.deadlines.length) {
+    if (found.pour.length || found.weights.length > 1 || found.deadlines.length > 1) uncertain = true;else found.pour.push([one(found.weights), one(found.deadlines) || ""]);
+  }
   const pour = one(found.pour),
     end = one(found.drain);
   const dose = one(found.dose);
@@ -694,13 +718,24 @@ function readRecipe(raw = "") {
   const doseIndex = lines.findIndex(s => /^\d+(?:\.\d+)?\s*g(?:rams?)?$/.test(s));
   const bare = doseIndex >= 0;
   if (bare && (!/^grind/.test(lines[doseIndex - 1]) || !one(found.temp) || !one(found.grind) || !pour || Number(dose) <= 0 || Number(dose) >= Number(pour[0]) || Number(dose) > 60)) uncertain = true;
-  const plan = !uncertain && found.dose.length <= 1 && pour && end ? brewPlan(...pour, end) : null;
-  return {
+  const plan = !uncertain && found.dose.length <= 1 && pour?.[0] && end ? brewPlan(...pour, end) : null;
+  const result = {
     grind: one(found.grind),
     temp: one(found.temp),
     dose: bare && !plan ? null : dose,
     plan
   };
+  if (!plan && !uncertain) {
+    const water = Number(pour?.[0]);
+    const target = pour && brewSeconds(pour[1]);
+    const drain = end && brewSeconds(end);
+    result.partial = {
+      water: water > 0 ? water : null,
+      pour: target,
+      drain: drain > (target || 0) ? drain : null
+    };
+  }
+  return result;
 }
 
 // Use a single absolute timeline. Background tabs can skip arbitrary ticks.
@@ -727,10 +762,70 @@ function brewPhase(plan, ms) {
     elapsed: plan.drain
   };
 }
+
+// Each entry owns its own plan, even when several methods share a bean.
+// A compact change detector keeps deleted tasting notes out of timer metadata.
+function timerSource(entry) {
+  const text = recipeText(entry).trim().replace(/\r\n?/g, "\n");
+  let a = 2166136261,
+    b = 5381;
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 16777619);
+    b = Math.imul(b, 33) ^ text.charCodeAt(i);
+  }
+  return [text.length, a >>> 0, b >>> 0].join("-");
+}
+function validatedPlan(value) {
+  if (!value || typeof value.water !== "number" || !Number.isInteger(value.pour) || !Number.isInteger(value.drain)) return null;
+  return brewPlan(String(value.water), value.pour + "s", value.drain + "s");
+}
+function prepareTimer(entry) {
+  const previous = entry.brewTimer;
+  if (previous && previous.version !== 1) return entry;
+  const automatic = readRecipe(recipeText(entry)).plan;
+  if (!automatic && !previous?.automatic) return entry;
+  const timer = {
+    ...previous,
+    version: 1
+  };
+  if (automatic) timer.automatic = {
+    ...automatic,
+    source: timerSource(entry)
+  };else delete timer.automatic;
+  return {
+    ...entry,
+    brewTimer: timer
+  };
+}
+function timerFor(entry) {
+  const saved = entry.brewTimer?.version === 1 ? entry.brewTimer : {};
+  const source = timerSource(entry);
+  const manual = validatedPlan(saved.manual);
+  if (manual && saved.manual.source === source) return {
+    plan: manual,
+    manual: true
+  };
+  const automatic = saved.automatic?.source === source && validatedPlan(saved.automatic);
+  return {
+    plan: automatic || readRecipe(recipeText(entry)).plan,
+    previous: manual
+  };
+}
+const SaveTimer = React.createContext(null);
 function BrewTimer({
+  bean,
   initial,
+  editing,
   close
 }) {
+  const saveTimer = React.useContext(SaveTimer);
+  const [saving, setSaving] = useState(false);
+  const {
+    plan: current,
+    previous
+  } = timerFor(bean);
+  const [draft, setDraft] = useState(() => current || readRecipe(recipeText(bean)).partial || {});
+  const [revision, setRevision] = useState(0);
   const dialog = useRef(null);
   const [plan, setPlan] = useState(initial);
   const [origin, setOrigin] = useState(() => Date.now() + 2000);
@@ -779,13 +874,28 @@ function BrewTimer({
       setPaused(null);
     }
   };
-  const submit = event => {
+  const submit = async event => {
+    if (saving) {
+      event.preventDefault();
+      return;
+    }
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const next = brewPlan(fields.get("grams").trim(), fields.get("pour"), fields.get("drain"));
     if (!next) return setError("Enter positive grams and valid times. Drain must finish after pouring. Use m:ss or seconds such as 100s.");
-    setPlan(next);
-    restart();
+    const saveOnly = event.nativeEvent.submitter?.value === "save";
+    setSaving(true);
+    try {
+      await saveTimer(bean, next, () => !!dialog.current?.open);
+      if (!dialog.current?.open) return;
+      if (saveOnly) return close();
+      setPlan(next);
+      restart();
+    } catch (problem) {
+      setError(problem.message);
+    } finally {
+      setSaving(false);
+    }
   };
   return /*#__PURE__*/React.createElement("dialog", {
     className: "brew-modal",
@@ -795,28 +905,49 @@ function BrewTimer({
   }, !plan ? /*#__PURE__*/React.createElement("form", {
     className: "plan",
     onSubmit: submit
-  }, /*#__PURE__*/React.createElement("h2", null, "Set brew timer"), /*#__PURE__*/React.createElement("p", null, "Use the final water weight and both times from the start of brewing. This won\u2019t change your recipe."), /*#__PURE__*/React.createElement("label", null, "Total water (g)", /*#__PURE__*/React.createElement("input", {
+  }, /*#__PURE__*/React.createElement("h2", null, editing ? "Edit timer plan" : "Set brew timer"), /*#__PURE__*/React.createElement("p", null, "For ", bean.name, ". Both times count from brew start."), previous && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    disabled: saving,
+    onClick: () => {
+      setDraft(previous);
+      setRevision(n => n + 1);
+      setError("");
+    }
+  }, "Use previous plan \xB7 ", previous.water, " g \xB7 ", brewClock(previous.pour), " / ", brewClock(previous.drain)), /*#__PURE__*/React.createElement("fieldset", {
+    key: revision,
+    disabled: saving
+  }, /*#__PURE__*/React.createElement("label", null, "Total water (g)", /*#__PURE__*/React.createElement("input", {
     name: "grams",
     required: true,
-    inputMode: "decimal"
+    inputMode: "decimal",
+    defaultValue: draft.water ?? ""
   })), /*#__PURE__*/React.createElement("label", null, "Finish pouring (m:ss)", /*#__PURE__*/React.createElement("input", {
     name: "pour",
     required: true,
-    placeholder: "m:ss"
+    placeholder: "m:ss",
+    defaultValue: draft.pour ? brewClock(draft.pour) : ""
   })), /*#__PURE__*/React.createElement("label", null, "Finish draining (m:ss)", /*#__PURE__*/React.createElement("input", {
     name: "drain",
     required: true,
-    placeholder: "m:ss"
-  })), error && /*#__PURE__*/React.createElement("p", {
+    placeholder: "m:ss",
+    defaultValue: draft.drain ? brewClock(draft.drain) : ""
+  }))), error && /*#__PURE__*/React.createElement("p", {
     role: "alert"
   }, error), /*#__PURE__*/React.createElement("div", {
     className: "brew-buttons"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
+    disabled: saving,
     onClick: close
-  }, "Cancel"), /*#__PURE__*/React.createElement("button", {
-    className: "primary"
-  }, "Start timer"))) : /*#__PURE__*/React.createElement("div", {
+  }, "Cancel"), editing && /*#__PURE__*/React.createElement("button", {
+    type: "submit",
+    value: "save",
+    disabled: saving
+  }, "Save"), /*#__PURE__*/React.createElement("button", {
+    className: "primary",
+    disabled: saving,
+    value: "start"
+  }, saving ? "Saving…" : "Save & start"))) : /*#__PURE__*/React.createElement("div", {
     className: "running"
   }, /*#__PURE__*/React.createElement("section", {
     className: "clock-face" + (draining ? " draining" : "")
@@ -846,11 +977,19 @@ function BrewTimer({
   }, done ? "Close" : "Cancel")))));
 }
 function TimerPreview({
-  text
+  entry
 }) {
   const {
-    plan
-  } = readRecipe(text);
+    plan,
+    previous,
+    manual
+  } = timerFor(entry);
+  if (previous) return /*#__PURE__*/React.createElement("p", {
+    className: "timer-preview"
+  }, "Instructions changed. ", plan ? "The new times will be used." : "Review the timer before brewing.", " Your previous manual plan is available in Edit timer plan.");
+  if (manual) return /*#__PURE__*/React.createElement("p", {
+    className: "timer-preview"
+  }, "Saved timer \xB7 ", plan.water, " g by ", brewClock(plan.pour), " \xB7 Drain by ", brewClock(plan.drain));
   return /*#__PURE__*/React.createElement("p", {
     className: "timer-preview",
     "aria-live": "polite"
@@ -873,9 +1012,11 @@ function TimerShortcut({
     className: "timer-shortcut",
     "aria-label": "Timer for " + bean.name,
     onClick: () => setTimer({
-      plan: readRecipe(recipeText(bean)).plan
+      plan: timerFor(bean).plan
     })
   }, "Timer"), timer && /*#__PURE__*/React.createElement(BrewTimer, {
+    bean: bean,
+    editing: timer.editing,
     initial: timer.plan,
     close: () => setTimer(null)
   }));
@@ -896,9 +1037,12 @@ function RecipeSheet({
   const {
     grind,
     dose,
-    temp,
-    plan
+    temp
   } = readRecipe(instructions);
+  const {
+    plan,
+    previous
+  } = timerFor(bean);
   const title = useRef(null);
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
@@ -963,12 +1107,15 @@ function RecipeSheet({
     className: "eyebrow"
   }, "Temp"), temp))), /*#__PURE__*/React.createElement("section", {
     className: "recipe-bottom"
-  }, plan && /*#__PURE__*/React.createElement("button", {
+  }, /*#__PURE__*/React.createElement("button", {
     className: "custom-timer",
     onClick: () => setTimer({
-      plan: null
+      plan: null,
+      editing: true
     })
-  }, "Custom timer"), /*#__PURE__*/React.createElement("h2", {
+  }, "Edit timer plan"), previous && /*#__PURE__*/React.createElement("p", {
+    className: "timer-preview"
+  }, "Instructions changed. Your previous manual plan is available in Edit timer plan."), /*#__PURE__*/React.createElement("h2", {
     className: "eyebrow"
   }, "Brew instructions"), /*#__PURE__*/React.createElement("div", {
     className: "detail-instructions-text" + (large ? " larger" : "")
@@ -976,6 +1123,8 @@ function RecipeSheet({
     className: "btn-delete",
     onClick: remove
   }, confirmDelete ? "Tap again to delete" : "Delete")))), timer && /*#__PURE__*/React.createElement(BrewTimer, {
+    bean: bean,
+    editing: timer.editing,
     initial: timer.plan,
     close: () => setTimer(null)
   }));
@@ -1354,7 +1503,10 @@ function CoffeeLog() {
   };
   const beansById = Object.fromEntries((data.beans || []).map(bean => [bean.id, bean]));
   const linkedBeanOptions = (data.beans || []).slice().sort((a, b) => `${a.name} ${a.roaster}`.localeCompare(`${b.name} ${b.roaster}`));
-  const currentBeans = (data[activeTab] || []).map(entry => withBeanFacts(entry, beansById));
+  const currentBeans = (data[activeTab] || []).map(entry => ({
+    ...withBeanFacts(entry, beansById),
+    timerMethod: activeTab
+  }));
   const searchQuery = search.trim().toLowerCase();
   const visibleBeans = searchQuery ? currentBeans.filter(b => [b.name, b.roaster, b.altitude, b.instructions, ...(b.countries || [])].some(v => (v || "").toLowerCase().includes(searchQuery))) : currentBeans;
   const grouped = ROAST_ORDER.reduce((acc, roast) => {
@@ -1407,6 +1559,36 @@ function CoffeeLog() {
       }
       return action();
     });
+  };
+  const saveTimer = async (bean, plan, isOpen) => {
+    const method = bean.timerMethod;
+    const rows = data[method];
+    const index = rows.findIndex(row => row.id === bean.id);
+    const entry = rows[index];
+    if (!entry || timerSource(entry) !== timerSource(bean)) throw new Error("This recipe changed. Close the timer and reopen the entry.");
+    if (entry.brewTimer && entry.brewTimer.version !== 1) throw new Error("This timer uses a newer format. Update Coffee Gazette before editing it.");
+    const manual = {
+      ...plan,
+      source: timerSource(entry)
+    };
+    const updated = {
+      ...entry,
+      brewTimer: {
+        ...entry.brewTimer,
+        version: 1,
+        manual
+      }
+    };
+    const next = {
+      ...data,
+      [method]: rows.map((row, i) => i === index ? updated : row)
+    };
+    try {
+      await commitEditor(next, expectedPrimary, () => isOpen() && importView.current === data);
+    } catch (error) {
+      throw new Error(error.code === "CONFLICT" || error.code === "DRAFT_CHANGED" ? "The journal changed. Your timer was not saved. Reopen the latest entry before trying again." : "Could not save this timer. Check storage and try again. Your values are still here.");
+    }
+    setData(next);
   };
   const saveForm = async () => {
     if (formSaving || !form.name.trim()) return;
@@ -1531,7 +1713,9 @@ function CoffeeLog() {
     className: "btn-cancel",
     onClick: retrySave
   }, saveIssue.kind === "conflict" ? "Reload latest" : saveIssue.kind === "recovery" ? "Retry recovery" : "Retry saving"));
-  return /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement(SaveTimer.Provider, {
+    value: saveTimer
+  }, /*#__PURE__*/React.createElement("div", {
     className: detailBean ? "app reading" : "app"
   }, !showForm && saveFeedback(), /*#__PURE__*/React.createElement("div", {
     className: "masthead"
@@ -1776,7 +1960,7 @@ function CoffeeLog() {
     className: "rating-num"
   }, ratingText(bean.rating)))), /*#__PURE__*/React.createElement("div", {
     className: "bean-roaster"
-  }, [bean.roaster, ...(bean.countries || []), bean.altitude && bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " m" : ""), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · "))), /*#__PURE__*/React.createElement(TimerShortcut, {
+  }, [bean.roaster, ...(bean.countries || []), bean.altitude && bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? "\u00a0m" : ""), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · "))), /*#__PURE__*/React.createElement(TimerShortcut, {
     bean: bean
   }))))), /*#__PURE__*/React.createElement("div", {
     className: "notes-section"
@@ -1896,7 +2080,7 @@ function CoffeeLog() {
     className: "settings-row-title"
   }, "Refresh App"), /*#__PURE__*/React.createElement("div", {
     className: "settings-row-desc"
-  }, "Coffee Gazette v4.3.1"), /*#__PURE__*/React.createElement("div", {
+  }, "Coffee Gazette v4.4.0"), /*#__PURE__*/React.createElement("div", {
     className: "settings-row-desc"
   }, "Fetches the latest version of the app from GitHub. Your saved entries won't be affected \u2014 they live in your browser's local storage."), /*#__PURE__*/React.createElement("button", {
     className: "btn-settings-action outline",
@@ -2105,7 +2289,7 @@ function CoffeeLog() {
       instructions: e.target.value
     })
   }), /*#__PURE__*/React.createElement(TimerPreview, {
-    text: form.instructions
+    entry: form
   }))), /*#__PURE__*/React.createElement("div", {
     className: "form-actions"
   }, /*#__PURE__*/React.createElement("button", {
@@ -2115,7 +2299,7 @@ function CoffeeLog() {
     className: "btn-save",
     disabled: formSaving,
     onClick: saveForm
-  }, formSaving ? "Saving…" : editingId ? "Save Changes" : "Log Bean")))));
+  }, formSaving ? "Saving…" : editingId ? "Save Changes" : "Log Bean"))))));
 }
 const root = ReactDOM.createRoot(document.getElementById("root"));
 root.render(/*#__PURE__*/React.createElement(CoffeeLog, null));
