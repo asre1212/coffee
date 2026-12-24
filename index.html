@@ -1307,6 +1307,63 @@
       .plan { min-height:auto; max-height:calc(50dvh - 18px); overflow:auto; justify-content:flex-start }
     }
 
+      .plan fieldset { border:0; min-width:0; display:grid; gap:12px }
+    .plan [role=alert] { color:#842d15 }
+    .detail-layout button.custom-timer { border:0; padding:6px 0; text-decoration:underline; text-underline-offset:4px; margin:0 0 6px }
+    .timer-preview { margin-bottom:8px }
+    .coffee-row { overflow-wrap:anywhere }
+    .timer-shortcut { max-width:42%; overflow-wrap:anywhere }
+    .origin-bean-right .timer-shortcut { max-width:100% }
+    .recipe-top .grind strong { font-size:clamp(3.5rem,9vw,5.25rem) }
+    .recipe-top .metrics div { font-size:clamp(1.5rem,4vw,2rem) }
+    /* One compact column on narrow displays. Keep brew countdown independent. */
+    @media (max-width:559px), (max-height:480px) and (max-width:739px) {
+      .app:not(.reading) { max-width:100% }
+      .app .masthead { padding:8px 12px }
+      .app .masthead-title { font-size:clamp(1.12rem,5.5vw,1.45rem) }
+      .app .masthead-row { gap:6px }
+      .app .tab-btn { font-size:.8125rem; overflow-wrap:anywhere; min-width:0 }
+      .app .search-bar { padding:7px 12px }
+      .app .search-input { padding:10px; min-width:0; min-height:44px }
+      .app .roast-group-header { padding:9px 12px; font-size:.75rem }
+      .coffee-row .bean-card { padding:9px 10px 9px 12px; min-height:56px }
+      .coffee-row .bean-card-header { gap:4px 8px }
+      .coffee-row .bean-name { font-size:1.125rem; line-height:1.2 }
+      .coffee-row .bean-roaster { font-size:.875rem; line-height:1.3; margin-top:2px }
+      .coffee-row .rating-num { font-size:.9375rem }
+      .coffee-row .timer-shortcut { font-size:.9375rem; margin-right:12px; padding:7px 10px }
+      .recipe-top,.recipe-bottom { padding-inline:max(14px,env(safe-area-inset-left)) max(14px,env(safe-area-inset-right)) }
+      .recipe-top { padding-top:max(8px,env(safe-area-inset-top)) }
+      .recipe-bottom { padding-top:6px }
+      .recipe-nav button,.detail-layout button.custom-timer { font-size:.9375rem }
+      .timer-launch { margin-top:8px; font-size:.9375rem }
+      .timer-launch button.primary { min-height:48px; font-size:1.125rem; margin-bottom:5px }
+      .recipe-heading { margin-top:12px }
+      .recipe-heading h1 { font-size:1.625rem }
+      .recipe-heading b,.recipe-top>p,.recipe-bottom footer { font-size:.9375rem }
+      .recipe-top>p { margin-top:3px }
+      .recipe-top .grind { padding:12px 16px; margin-top:12px; border-radius:14px }
+      .recipe-top .grind strong { font-size:clamp(2.5rem,11vw,3.25rem) }
+      .recipe-top .metrics:not(:empty) { margin-top:12px }
+      .recipe-top .metrics div { font-size:1.375rem }
+      .recipe-content .eyebrow { font-size:.75rem }
+      .recipe-bottom .detail-instructions-text { font-size:1.125rem; line-height:1.45 }
+      .recipe-bottom .larger { font-size:1.625rem }
+      .recipe-bottom footer { margin-top:12px; padding-top:10px }
+      .plan { padding:14px; gap:10px }
+      .plan h2:not(.eyebrow) { font-size:1.625rem }
+      .plan input { padding:9px; min-height:44px }
+      .plan label,.plan p { font-size:1rem }
+    }
+    @media (max-width:350px) {
+      .app .edition-bar,.app .origin-bar,.app .notes-header { flex-wrap:wrap; overflow-wrap:anywhere }
+      .app .tab-btn { font-size:.75rem }
+      .app .masthead-title { flex:1; min-width:90px; overflow-wrap:anywhere }
+      .recipe-nav { gap:4px }
+      .recipe-nav button:first-child { max-width:calc(100% - 112px) }
+      .recipe-nav button { padding-inline:8px }
+    }
+
   </style>
 
 <link rel="stylesheet" href="assistant-inbox.css?v=1">
@@ -1320,7 +1377,7 @@
 
   <script src="vendor/react.production.min.js"></script>
   <script src="vendor/react-dom.production.min.js"></script>
-  <script src="auto-backup.js"></script><script src="app.js?v=4.3.1"></script>
+  <script src="auto-backup.js"></script><script src="app.js?v=4.4.0"></script>
   <script>
     if ("serviceWorker" in navigator && location.protocol !== "file:") {
       window.addEventListener("load", function () {

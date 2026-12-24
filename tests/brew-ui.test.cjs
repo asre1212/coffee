@@ -133,7 +133,7 @@ const server = http.createServer(async(req,res) => {
     await click('← Back to Pour Over'); await cards.nth(1).click();
     await click('Start timer');
     for (const [name,value] of [['grams','300'],['pour','1:00'],['drain','0:40']]) await p.locator('[name='+name+']').fill(value);
-    const startManual = () => p.getByRole('dialog').getByRole('button',{name:'Start timer'}).click();
+    const startManual = () => p.getByRole('dialog').getByRole('button',{name:'Save & start'}).click();
     await startManual(); await p.getByRole('alert').waitFor();
     await p.locator('[name=drain]').fill('2:00'); await startManual();
     await check('Get ready','2');
@@ -142,7 +142,14 @@ const server = http.createServer(async(req,res) => {
     await p.clock.fastForward(60000); await check('Brew complete','2:00');
     await p.keyboard.press('Escape');
     await p.locator('dialog').waitFor({state:'detached'});
-    assert.equal(await journal(),before);
+    const stored = JSON.parse(await journal());
+    const row = (stored.data || stored).pourover[1];
+    assert.equal(row.brewTimer.manual.water,300);
+    delete row.brewTimer;
+    assert.deepEqual(stored,JSON.parse(before));
+    await click('Start timer');
+    await check('Get ready','2');
+    await click('Cancel');
     await click('← Back to Pour Over');
     await click('+ Log New Bean');
     await p.getByLabel('Bean Name',{exact:true}).fill('Synthetic timed coffee');
