@@ -191,7 +191,9 @@ draft retention and keyboard retry. It is distinct from browser zoom or OS Dynam
 
 ## Recipe sheet and timer
 
-Select a coffee to read it. Aa enlarges the instructions. Edit opens the existing
+Select a coffee and use Start timer at the top, or use Timer beside any
+coffee in the list, Origin or Altitude. Missing or ambiguous instructions open
+manual setup. Aa enlarges the instructions. Edit opens the existing
 entry form. For an automatic timer, use a single water target and two times
 measured from brew start, for example: “Grind: 16 clicks, coffee 18 g, 94°C,
 300 g water by 2:00, drain at 3:00.” Separate facts with commas, sentences or
@@ -200,7 +202,7 @@ in the form and the sheet both read the original text. No storage migration is
 needed. A plain gram weight immediately after the grind is treated as a likely
 dose only with a temperature, distinct water target and matching timing context.
 
-Check the targets before starting. Use Custom timer to override them or Set
+Check the targets before starting. Use Custom timer to override them or Start
 timer for incomplete or multi-pour recipes. Enter total grams and elapsed
 deadlines, not increments. These settings last for one session. After two
 preparation seconds, the countdown runs to the pour deadline, then counts down

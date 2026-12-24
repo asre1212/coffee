@@ -25,6 +25,12 @@ const server = http.createServer(async(req,res) => {
       countries:[['Ethiopia','Colombia','Rwanda','Peru','Brazil','Guatemala'][i]],
       roast:'light', rating:4.75-i/10, altitude:'1950', caffeine:'caffeine', instructions:i?'Bloom with 50 g. Add another 200 g.':recipe
     }));
+    beans[2].instructions = "";
+    delete beans[3].instructions;
+    beans[3].brewInstructions = recipe;
+    beans[4].name = "Long coffee name ".repeat(12);
+    beans[4].instructions = recipe;
+    beans[5].instructions = "Grind: 17 clicks, 300g water";
     await p.addInitScript(beans=>{
       const data = {beans:[],espresso:[],pourover:beans,frenchpress:[],notes:''};
       localStorage.setItem('coffee-gazette-data-v3',JSON.stringify({format:'assistant-local-collection',version:1,data,receipts:[]}));
@@ -37,6 +43,47 @@ const server = http.createServer(async(req,res) => {
     const cards = p.locator('.bean-card');
     await cards.first().waitFor();
     const before = await journal();
+    // Old rows, alternate import headings, partial text, and long beans all
+    // expose the same action without scrolling or opening the keyboard.
+    for (const [width,height] of [[320,568],[390,844],[466,678],[890,626],[626,890]]) {
+      await p.setViewportSize({width,height});
+      for (let i=0; i<beans.length; i++) {
+        await cards.nth(i).click();
+        const launch = p.getByRole('button',{name:'Start timer',exact:true});
+        assert.equal(await launch.count(),1);
+        assert.equal(await p.evaluate(()=>document.activeElement.tagName),'H1');
+        for (const size of ['','200%']) {
+          await p.evaluate(size=>document.documentElement.style.fontSize=size,size);
+          const visible = await launch.evaluate(el=>{
+            const r=el.getBoundingClientRect();
+            return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth
+              && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===el;
+          });
+          assert(visible,JSON.stringify({width,height,i,size}));
+        }
+        await p.evaluate(()=>document.documentElement.style.fontSize='');
+        await launch.click();
+        await p.locator(i===0 || i===3 || i===4 ? '.running' : '.plan').waitFor();
+        await click('Cancel');
+        await click('← Back to Pour Over');
+      }
+    }
+    await p.setViewportSize({width:390,height:844});
+    await click('Timer for Halo Beriti');
+    await p.locator('.running').waitFor();
+    await click('Cancel');
+    await click('Timer for Las Nubes');
+    await p.locator('.plan').waitFor();
+    await click('Cancel');
+    assert.equal(await journal(),before);
+    for (const name of ['⊕ Origin','▲ Altitude']) {
+      await click(name);
+      await click('Timer for Halo Beriti');
+      await p.locator('.running').waitFor();
+      await click('Cancel');
+      await click('← Back to Pour Over');
+    }
+    await p.evaluate(()=>scrollTo(0,0));
     await shot('list');
     await cards.first().click();
     assert.equal(await p.locator('.detail-instructions-text').textContent(),recipe);
@@ -84,11 +131,15 @@ const server = http.createServer(async(req,res) => {
     await click('Cancel');
     assert.equal(await p.locator('dialog[open]').count(),0);
     await click('← Back to Pour Over'); await cards.nth(1).click();
-    await click('Set timer');
+    await click('Start timer');
     for (const [name,value] of [['grams','300'],['pour','1:00'],['drain','0:40']]) await p.locator('[name='+name+']').fill(value);
-    await click('Start timer'); await p.getByRole('alert').waitFor();
-    await p.locator('[name=drain]').fill('2:00'); await click('Start timer');
+    const startManual = () => p.getByRole('dialog').getByRole('button',{name:'Start timer'}).click();
+    await startManual(); await p.getByRole('alert').waitFor();
+    await p.locator('[name=drain]').fill('2:00'); await startManual();
     await check('Get ready','2');
+    await p.clock.fastForward(2000); await check('Pour','1:00');
+    await p.clock.fastForward(60000); await check('Done pouring','1:00');
+    await p.clock.fastForward(60000); await check('Brew complete','2:00');
     await p.keyboard.press('Escape');
     await p.locator('dialog').waitFor({state:'detached'});
     assert.equal(await journal(),before);
