@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const source = fs.readFileSync(require.resolve('../src/app.jsx'), 'utf8');
 const body = source.slice(source.indexOf('function brewClock'), source.indexOf('const SaveTimer'));
-const {brewPhase, readRecipe, brewPlan} = Function(body + '\nreturn {brewPhase,readRecipe,brewPlan};')();
+const {brewPhase, readRecipe, brewPlan, waterProgress} = Function(body + '\nreturn {brewPhase,readRecipe,brewPlan,waterProgress};')();
 const plan = {water:280, pour:100, drain:135};
 const sample = 'Floral. Grind: 4.33, 19g, 201F water, 280g water by 1 min 40 sec, drain at 2 min 15 sec. Bright.';
 assert.deepEqual(readRecipe(sample), {grind:'4.33', dose:'19', temp:'201°F', plan});
@@ -45,3 +45,27 @@ for (const [ms,stage,left] of [
 }
 assert.equal(brewPlan('1e2','1:40','2:15'), null);
 console.log('Recipe, ambiguity, countdown, phase boundaries and suspended clock passed.');
+
+const target = (p,ms) => waterProgress(p,ms).grams;
+const minute = readRecipe('280g water by 1:00, drain at 1:35').plan;
+for (const p of [minute, plan]) {
+  for (const [ms,g] of [[-2000,0],[0,0],[500*p.pour,140],[1000*p.pour,280],[1000*p.drain,280],[1e7,280]]) {
+    assert.equal(target(p,ms),g);
+  }
+}
+for (const [ms,g] of [[999,0],[1000,5],[1999,5],[2000,9],[29000,135],[30000,140],[30999,140],[31000,145],[60000,280]]) assert.equal(target(minute,ms),g);
+for (const dwell of ['rest for 20s','wait until 0:30','bloom for 20s','hold until 30s']) {
+  for (const next of ['pour to 280g','add 220g','280g total']) {
+    const p = readRecipe('Pour 60g by 10s, '+dwell+', '+next+' by 1:10, drain at 2:00').plan;
+    assert.equal(p.water,280);
+    for (const [time,g] of [[0,0],[5,30],[10,60],[22,60],[30,60],[50,170],[70,280],[90,280]]) {
+      assert.equal(target(p,time*1000),g);
+    }
+    assert.equal(brewPhase(p,10000).stage,'Hold');
+    assert.equal(brewPhase(p,30000).stage,'Pour');
+  }
+}
+for (const step of ['wait until 5s','add 20g by 5s','pour to 10g by 15s','wait','rest for 100s','pour 20g by 30s','add 20g in 30s']) {
+  assert.equal(readRecipe('Pour 60g by 10s, '+step+', pour to 280g by 1:10, drain at 2:00').plan,null,step);
+}
+console.log('Progressive water targets, boundaries, holds and ambiguous steps passed.');

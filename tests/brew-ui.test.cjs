@@ -90,7 +90,7 @@ const server = http.createServer(async(req,res) => {
     assert.equal(await p.evaluate(()=>document.activeElement.tagName),'H1');
     await shot('recipe');
     const fit = async()=>assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('.recipe-content,.recipe-top,.recipe-bottom,.running,.brew-modal,.timer-controls,.clock-face,html')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className)),[]);
-    for (const [width,height] of [[320,568],[890,626],[626,890],[390,844]]) {
+    for (const [width,height] of [[280,600],[320,568],[890,626],[626,890],[390,844]]) {
       await p.setViewportSize({width,height});
       await fit();
       await shot('sheet-'+width);
@@ -105,46 +105,53 @@ const server = http.createServer(async(req,res) => {
       assert.equal(await p.getByRole('timer').textContent(),time);
     };
     await click('Start timer');
-    await check('Get ready','2');
+    const grams = async g => assert.equal(await p.locator('.timer-controls h3').textContent(),g+' g');
+    await check('Get ready','2'); await grams(0);
     await shot('ready');
     await p.clock.fastForward(1000); await check('Get ready','1');
-    await p.clock.fastForward(1000); await check('Pour','1:40');
-    await p.clock.fastForward(30000); await check('Pour','1:10');
+    await p.clock.fastForward(1000); await check('Pour','1:40'); await grams(0);
+    await p.clock.fastForward(30000); await check('Pour','1:10'); await grams(84);
     await shot('pour');
     await click('Pause');
-    await p.clock.fastForward(20000); await check('Paused · Pour','1:10');
+    await p.clock.fastForward(20000); await check('Paused · Pour','1:10'); await grams(84);
     await click('Resume');
-    await p.clock.fastForward(70000); await check('Done pouring','0:35');
+    await p.clock.fastForward(20000); await grams(140);
+    await p.clock.fastForward(50000); await check('Done pouring','0:35'); await grams(280);
     assert.equal(await p.locator('.draining h2').evaluate(e=>getComputedStyle(e).animationName),'none');
     await shot('drain');
-    for (const [width,height] of [[320,568],[890,626],[626,890],[390,844]]) {
+    for (const [width,height] of [[280,600],[320,568],[890,626],[626,890],[390,844]]) {
       await p.setViewportSize({width,height}); await fit(); await shot('timer-'+width);
       await p.evaluate(()=>document.documentElement.style.fontSize='200%'); await fit();
       await p.evaluate(()=>document.documentElement.style.fontSize='');
     }
-    await p.clock.fastForward(35000); await check('Brew complete','2:15');
+    await p.clock.fastForward(35000); await check('Brew complete','2:15'); await grams(280);
     await shot('complete');
-    await click('Restart'); await check('Get ready','2');
+    await click('Restart'); await check('Get ready','2'); await grams(0);
     await p.clock.setSystemTime(new Date('2025-01-01T00:05:24Z'));
     await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
-    await check('Done pouring','0:30');
+    await check('Done pouring','0:30'); await grams(280);
     await click('Cancel');
     assert.equal(await p.locator('dialog[open]').count(),0);
     await click('← Back to Pour Over'); await cards.nth(1).click();
     await click('Start timer');
-    for (const [name,value] of [['grams','300'],['pour','1:00'],['drain','0:40']]) await p.locator('[name='+name+']').fill(value);
+    for (const [name,value] of [['grams','280'],['pour','1:00'],['drain','0:40']]) await p.locator('[name='+name+']').fill(value);
     const startManual = () => p.getByRole('dialog').getByRole('button',{name:'Save & start'}).click();
     await startManual(); await p.getByRole('alert').waitFor();
     await p.locator('[name=drain]').fill('2:00'); await startManual();
     await check('Get ready','2');
     await p.clock.fastForward(2000); await check('Pour','1:00');
-    await p.clock.fastForward(60000); await check('Done pouring','1:00');
+    for (let second=1; second<60; second++) {
+      await p.clock.fastForward(1000);
+      await check('Pour','0:'+String(60-second).padStart(2,'0'));
+      await grams(Math.round(280*second/60));
+    }
+    await p.clock.fastForward(1000); await check('Done pouring','1:00'); await grams(280);
     await p.clock.fastForward(60000); await check('Brew complete','2:00');
     await p.keyboard.press('Escape');
     await p.locator('dialog').waitFor({state:'detached'});
     const stored = JSON.parse(await journal());
     const row = (stored.data || stored).pourover[1];
-    assert.equal(row.brewTimer.manual.water,300);
+    assert.equal(row.brewTimer.manual.water,280);
     delete row.brewTimer;
     assert.deepEqual(stored,JSON.parse(before));
     await click('Start timer');
@@ -153,12 +160,15 @@ const server = http.createServer(async(req,res) => {
     await click('← Back to Pour Over');
     await click('+ Log New Bean');
     await p.getByLabel('Bean Name',{exact:true}).fill('Synthetic timed coffee');
-    await p.locator('#field-instructions').fill(recipe);
+    await p.locator('#field-instructions').fill('Pour 60g by 10s, bloom until 30s, then add 220g by 1:40, drain at 2:15');
     assert.match(await p.locator('.timer-preview').innerText(),/280 g by 1:40 · Drain by 2:15/);
     await click('Log Bean');
     await p.locator('.bean-card').filter({hasText:'Synthetic timed coffee'}).click();
     await click('Start timer');
     await check('Get ready','2');
+    await p.clock.fastForward(12000); await check('Hold','0:20'); await grams(60);
+    await p.clock.fastForward(10000); await grams(60);
+    await p.clock.fastForward(45000); await check('Pour','0:35'); await grams(170);
     await click('Cancel');
     assert.deepEqual(errors,[]);
     console.log('Read-only selection, layouts, countdown, pause, restart, resume after missed ticks, manual fallback and cancel passed.');

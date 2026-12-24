@@ -212,6 +212,14 @@ change the app uses the new explicit targets, or asks for missing values. The
 previous manual values remain available for review until replaced. Manual
 values entered before v4.4.0 were session-only and cannot be recovered.
 
+Water target now shows cumulative grams at each whole elapsed second. A
+steady 280 g pour in 60 seconds reaches 140 g at 30 seconds. For stages,
+write “Pour 60 g by 0:10, bloom until 0:30, add 220 g by 1:10, drain at 2:00.”
+“Pour to 280 g by 1:10” gives the same cumulative result. Rest for 20s
+also works in place of bloom until 0:30. Each stage uses a steady rate.
+An ambiguous second amount needs manual setup for a single steady pour.
+The target stays fixed during rests, pause and drainage.
+
 The compact layout uses smaller text under 560 CSS pixels, with a separate
 wide recipe layout and a large countdown in both. After two
 preparation seconds, the countdown runs to the pour deadline, then counts down

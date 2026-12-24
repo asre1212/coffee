@@ -572,35 +572,70 @@
       return target && end > target ? {water, pour:target, drain:end} : null;
     }
 
+    // Only "to"/"total" and "add" disambiguate later pours. All pour
+    // deadlines are absolute. A rest needs an explicit duration or endpoint.
+    function pourSchedule(events) {
+      const steps = [];
+      let at = 0, grams = 0;
+      for (const [kind, amount, time] of events) {
+        const seconds = brewSeconds(time);
+        if (!seconds) return null;
+        const until = kind === "for" ? at + seconds : seconds;
+        if (until <= at) return null;
+        if (amount !== null) {
+          if (kind === "first" && steps.length) return null;
+          const target = Math.round(((kind === "add" ? grams : 0) + Number(amount))*100)/100;
+          if (!(target > grams && target < 10000)) return null;
+          grams = target;
+          steps.push({start:at, end:until, water:grams});
+        }
+        at = until;
+      }
+      return steps.length && steps[steps.length-1].end === at ? steps : null;
+    }
+
     function readRecipe(raw = "") {
       const text = String(raw || "").toLowerCase()
         .replace(/\s+(?:and\s+)?(?=(?:drain|drawdown|finish|complete|total time)\b)/g, ";")
         .replace(/(\d)\s*min(?:ute)?s?,\s*(?=\d+\s*s)/g, "$1 min ");
       const lines = text.split(/[,;|\n!]|[.](?!\d)/).map(s => s.trim()).filter(Boolean);
       const found = {grind:[], dose:[], temp:[], pour:[], drain:[], weights:[], deadlines:[]};
-      // Additional pours, relative times and negated instructions need human review.
+      const events = [];
+      // Keep the single-target parser conservative for unsupported stage syntax.
       let uncertain = /\b(?:not|never|don.t|after|additional|later|more|minus)\b/.test(text);
-      for (const line of lines) {
+      for (const part of lines) {
+        const line = part.replace(/^then\s+/, "");
         let m;
         if ((m = /^grind(?:er)?(?: setting)?\s*[:=]?\s*(\d{1,3}(?:\.\d{1,3})?(?: clicks?)?|(?:medium[- ])?(?:fine|coarse)|medium)$/.exec(line))) found.grind.push(m[1]);
         else if ((m = /^(?:(?:dose|coffee)\s*[:=]?\s*)?(\d{1,3}(?:\.\d+)?)\s*g(?:rams?)?(?: (?:coffee|dose|beans))?$/.exec(line))) found.dose.push(m[1]);
         else if ((m = /^(?:water\s*[:=]?\s*)?(\d{2,3}(?:\.\d+)?)\s*°?\s*([fc])(?: water)?$/.exec(line))) found.temp.push(m[1]+"°"+m[2].toUpperCase());
         else if ((m = /^(?:(pour(?: water)?(?: to)?|water|total water)\s*[:=]?\s*)?(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?(?:\s+(water|total))?\s+(?:by|at|in)\s+(.+)$/.exec(line)) && (m[1] || m[3])) {
           found.pour.push([m[2],m[4]]);
+          const total = m[1]?.endsWith(" to") || m[1] === "total water" || m[3] === "total";
+          events.push([total && /\sby\s/.test(line) ? "total" : "first",m[2],m[4]]);
+        } else if ((m = /^add\s+(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?(?: water)?\s+by\s+(.+)$/.exec(line))) {
+          events.push(["add",m[1],m[2]]);
+        } else if ((m = /^(?:wait|rest|bloom|hold|pause)\s+(until|for)\s+(.+)$/.exec(line))) {
+          events.push([m[1],null,m[2]]);
         } else if ((m = /^(?:(?:total )?water\s*[:=]?\s*(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?|(\d{1,4}(?:\.\d{1,2})?)\s*g(?:rams?)?\s+(?:total )?water)$/.exec(line))) {
           found.weights.push(m[1] || m[2]);
         } else if ((m = /^(?:pour by|pour time|finish pouring by)\s*[:=]?\s*(.+)$/.exec(line))) {
           found.deadlines.push(m[1]);
         } else if ((m = /^(?:drain(?:age| down)?|drawdown|finish|complete|total(?: brew)? time)\s*(?:by|at|[:=])?\s*(.+)$/.exec(line))) {
           found.drain.push(m[1]);
-        } else if (/\d\s*(?:g\b|grams?|ml|:|s\b|sec|min|m\b)|\b(?:pour|bloom|add|another|drain|drawdown|plus|instead|skip|or|subtract|extra)\b|\+/.test(line)) uncertain = true;
+        } else if (/\d\s*(?:g\b|grams?|ml|:|s\b|sec|min|m\b)|\b(?:pour|bloom|wait|pause|rest|hold|add|another|drain|drawdown|plus|instead|skip|or|subtract|extra)\b|\+/.test(line)) uncertain = true;
       }
       const one = items => items.length === 1 ? items[0] : null;
       if (found.weights.length || found.deadlines.length) {
-        if (found.pour.length || found.weights.length > 1 || found.deadlines.length > 1) uncertain = true;
+        if (events.length || found.weights.length > 1 || found.deadlines.length > 1) uncertain = true;
         else found.pour.push([one(found.weights),one(found.deadlines) || ""]);
       }
-      const pour = one(found.pour), end = one(found.drain);
+      const staged = events.length > 1 || events.some(([kind]) => kind === "add");
+      const steps = staged && pourSchedule(events);
+      if (staged && !steps) uncertain = true;
+      const last = steps && steps[steps.length-1];
+      const pour = last ? [String(last.water), last.end+"s"] : one(found.pour);
+      const end = one(found.drain);
       const dose = one(found.dose);
       // A lone weight is a dose only in the grind / dose / temperature convention.
       const doseIndex = lines.findIndex(s => /^\d+(?:\.\d+)?\s*g(?:rams?)?$/.test(s));
@@ -608,6 +643,7 @@
       if (bare && (!/^grind/.test(lines[doseIndex-1]) || !one(found.temp) || !one(found.grind)
         || !pour || Number(dose) <= 0 || Number(dose) >= Number(pour[0]) || Number(dose) > 60)) uncertain = true;
       const plan = !uncertain && found.dose.length <= 1 && pour?.[0] && end ? brewPlan(...pour,end) : null;
+      if (plan && steps) plan.steps = steps;
       const result = {grind:one(found.grind), temp:one(found.temp), dose:bare && !plan ? null : dose, plan};
       if (!plan && !uncertain) {
         const water = Number(pour?.[0]);
@@ -618,10 +654,28 @@
       return result;
     }
 
+    // Share the visible clock’s whole seconds. Never accumulate rounded ticks.
+    function waterProgress(plan, ms) {
+      const t = Math.max(0, Math.floor(ms / 1000));
+      let from = 0;
+      for (const step of plan.steps || [{start:0, end:plan.pour, water:plan.water}]) {
+        if (t < step.start) return {grams:from, wait:step.start};
+        if (t < step.end) {
+          const fraction = (t-step.start)/(step.end-step.start);
+          const grams = Math.round(from + fraction*(step.water-from));
+          return {grams:Math.max(from, Math.min(step.water, grams))};
+        }
+        from = step.water;
+      }
+      return {grams:plan.water};
+    }
+
     // Use a single absolute timeline. Background tabs can skip arbitrary ticks.
     function brewPhase(plan, ms) {
       const elapsed = Math.max(0, Math.floor(ms / 1000));
       if (ms < 0) return {stage:"Get ready", left:Math.ceil(-ms/1000), elapsed};
+      const {wait} = waterProgress(plan, ms);
+      if (wait) return {stage:"Hold", left:wait-elapsed, elapsed};
       if (elapsed < plan.pour) return {stage:"Pour", left:plan.pour-elapsed, elapsed};
       if (elapsed < plan.drain) return {stage:"Done pouring", left:plan.drain-elapsed, elapsed};
       return {stage:"Brew complete", left:0, elapsed:plan.drain};
@@ -651,7 +705,8 @@
       const automatic = readRecipe(recipeText(entry)).plan;
       if (!automatic && !previous?.automatic) return entry;
       const timer = {...previous, version:1};
-      if (automatic) timer.automatic = {...automatic, source:timerSource(entry)};
+      // Stages are derived from instructions, never serialized into version 1.
+      if (automatic) timer.automatic = {water:automatic.water, pour:automatic.pour, drain:automatic.drain, source:timerSource(entry)};
       else delete timer.automatic;
       return {...entry, brewTimer:timer};
     }
@@ -660,9 +715,16 @@
       const saved = entry.brewTimer?.version === 1 ? entry.brewTimer : {};
       const source = timerSource(entry);
       const manual = validatedPlan(saved.manual);
-      if (manual && saved.manual.source === source) return {plan:manual, manual:true};
+      const parsed = readRecipe(recipeText(entry)).plan;
+      if (manual && saved.manual.source === source) {
+        if (parsed?.steps && manual.water === parsed.water && manual.pour === parsed.pour) manual.steps = parsed.steps;
+        return {plan:manual, manual:true};
+      }
       const automatic = saved.automatic?.source === source && validatedPlan(saved.automatic);
-      return {plan:automatic || readRecipe(recipeText(entry)).plan, previous:manual};
+      // Never resurrect a stale single-pour interpretation of ambiguous text.
+      const matches = automatic && parsed && automatic.water === parsed.water &&
+        automatic.pour === parsed.pour && automatic.drain === parsed.drain;
+      return {plan:matches && !parsed.steps ? automatic : parsed, previous:manual};
     }
 
     const SaveTimer = React.createContext(null);
@@ -671,16 +733,29 @@
     function BrewTimer({bean, initial, editing, close}) {
       const saveTimer = React.useContext(SaveTimer);
       const [saving,setSaving] = useState(false);
-      const {plan:current,previous} = timerFor(bean);
+      const {plan:current,previous} = React.useMemo(() => timerFor(bean), [bean]);
       const [draft,setDraft] = useState(() => current || readRecipe(recipeText(bean)).partial || {});
       const [revision,setRevision] = useState(0);
       const dialog = useRef(null);
       const [plan, setPlan] = useState(initial);
-      const [origin, setOrigin] = useState(() => Date.now() + 2000);
-      const [now, setNow] = useState(Date.now);
+      // Use the monotonic clock between visibility events. Some mobile
+      // browsers suspend it during sleep, so reconcile on return.
+      const [clock] = useState(() => {
+        const epoch = Date.now() - performance.now();
+        let sleep = 0;
+        return (wake = false) => {
+          const stamp = epoch + performance.now();
+          if (wake) sleep = Math.max(sleep, Date.now() - stamp);
+          return Math.floor(stamp + sleep);
+        };
+      });
+      const [origin, setOrigin] = useState(() => clock() + 2000);
+      const [now, setNow] = useState(() => clock());
       const [paused, setPaused] = useState(null);
       const [error, setError] = useState("");
-      const phase = plan && brewPhase(plan, (paused ?? now) - origin);
+      const elapsedMs = (paused ?? now) - origin;
+      const phase = plan && brewPhase(plan, elapsedMs);
+      const water = plan && waterProgress(plan, elapsedMs).grams;
       const done = phase?.stage === "Brew complete";
       const draining = phase?.stage === "Done pouring";
       useLayoutEffect(() => {
@@ -690,7 +765,7 @@
       }, []);
       useEffect(() => {
         if (!plan || paused !== null || done) return;
-        const tick = () => setNow(Date.now());
+        const tick = event => setNow(clock(Boolean(event)));
         const id = setInterval(tick, 125);
         document.addEventListener("visibilitychange", tick);
         window.addEventListener("pageshow", tick);
@@ -706,12 +781,12 @@
         }
       }, [draining, done]);
       const restart = () => {
-        const stamp = Date.now();
+        const stamp = clock();
         setNow(stamp); setOrigin(stamp + 2000); setPaused(null);
         dialog.current.focus();
       };
       const toggle = () => {
-        const stamp = Date.now();
+        const stamp = clock();
         if (paused === null) setPaused(stamp);
         else { setOrigin(origin + stamp - paused); setNow(stamp); setPaused(null); }
       };
@@ -727,7 +802,9 @@
           await saveTimer(bean, next, () => !!dialog.current?.open);
           if (!dialog.current?.open) return;
           if (saveOnly) return close();
-          setPlan(next); restart();
+          const stages = readRecipe(recipeText(bean)).plan;
+          const keep = stages?.steps && stages.water === next.water && stages.pour === next.pour;
+          setPlan(keep ? {...next, steps:stages.steps} : next); restart();
         } catch (problem) {
           setError(problem.message);
         } finally { setSaving(false); }
@@ -736,6 +813,7 @@
         {!plan ? <form className="plan" onSubmit={submit}>
           <h2>{editing ? "Edit timer plan" : "Set brew timer"}</h2>
           <p>For {bean.name}. Both times count from brew start.</p>
+          {current?.steps && <p>Changing water or pour time replaces the stages with one steady pour.</p>}
           {previous && <button type="button" disabled={saving} onClick={() => {
             setDraft(previous); setRevision(n=>n+1); setError("");
           }}>Use previous plan · {previous.water} g · {brewClock(previous.pour)} / {brewClock(previous.drain)}</button>}
@@ -755,13 +833,13 @@
             <p className="eyebrow">Coffee Gazette &nbsp; / &nbsp; Brew timer</p>
             <h2 role="status">{paused !== null ? "Paused · " : ""}{phase.stage}</h2>
             <strong role="timer">{phase.stage === "Get ready" ? phase.left : brewClock(done ? plan.drain : phase.left)}</strong>
-            <p>{done ? "Total brew time" : draining ? "Drain time left" : phase.stage === "Pour" ? "Pour time left" : "Seconds to start"}</p>
+            <p>{done ? "Total brew time" : draining ? "Drain time left" : phase.stage === "Hold" ? "Until next pour" : phase.stage === "Pour" ? "Pour time left" : "Seconds to start"}</p>
             <progress aria-label="Brew elapsed" value={phase.elapsed} max={plan.drain} />
           </section>
           <section className="timer-controls">
-            <p className="eyebrow">Water target</p>
-            <h3>{plan.water} g</h3>
-            <div>Pour by <b>{brewClock(plan.pour)}</b> · Drain by <b>{brewClock(plan.drain)}</b></div>
+            <p className="eyebrow">Water target now</p>
+            <h3>{water} g</h3>
+            <div className="water-goal"><b>{plan.water} g</b> by <b>{brewClock(plan.pour)}</b> · Drain by <b>{brewClock(plan.drain)}</b></div>
             <p>Elapsed &nbsp; {brewClock(phase.elapsed)}</p>
             <div className="brew-buttons">
               {!done && <button className="primary" onClick={toggle}>{paused === null ? "Pause" : "Resume"}</button>}
@@ -1710,7 +1788,7 @@
                 {/* Refresh */}
                 <div className="settings-row">
                   <div className="settings-row-title">Refresh App</div>
-                  <div className="settings-row-desc">Coffee Gazette v4.4.0</div>
+                  <div className="settings-row-desc">Coffee Gazette v4.5.0</div>
                   <div className="settings-row-desc">
                     Fetches the latest version of the app from GitHub. Your saved entries won't be affected — they live in your browser's local storage.
                   </div>
