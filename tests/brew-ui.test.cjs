@@ -43,6 +43,28 @@ const server = http.createServer(async(req,res) => {
     const cards = p.locator('.bean-card');
     await cards.first().waitFor();
     const before = await journal();
+    for (const [width,height] of [[948,667],[890,626],[626,890],[390,844]]) {
+      await p.setViewportSize({width,height});
+      await cards.first().click();
+      const layout = await p.evaluate(()=>{
+        const box = selector=>document.querySelector(selector).getBoundingClientRect();
+        const index = box('.recipe-index button'), launch = box('.timer-launch');
+        return {
+          gap:launch.left-index.right, inset:index.left, right:innerWidth-launch.right,
+          editClearance:innerWidth-box('.recipe-nav button:last-child').right,
+          instructions:box('.detail-instructions-text').bottom,
+          launchText:document.querySelector('.timer-launch').innerText.trim()
+        };
+      });
+      assert.equal(layout.launchText,'Start timer');
+      assert(layout.instructions < height);
+      if (width>=740) {
+        assert(layout.gap>=16 && layout.gap<=32);
+        assert(layout.inset>=24 && Math.abs(layout.inset-layout.right)<1);
+        assert(layout.editClearance>=88);
+      }
+      await click('← Back to Pour Over');
+    }
     // Old rows, alternate import headings, partial text, and long beans all
     // expose the same action without scrolling or opening the keyboard.
     for (const [width,height] of [[320,568],[390,844],[466,678],[890,626],[626,890]]) {
