@@ -1399,6 +1399,23 @@
       .recipe-nav button { padding-inline:8px }
     }
 
+    .drink-filter { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0 }
+    .drink-filter button { flex:1 1 auto; min-height:44px; background:var(--paper); border:1px solid var(--rule); color:var(--rust); border-radius:12px; font:600 .92rem/1.3 Inter,sans-serif; cursor:pointer; padding:7px 10px }
+    .drink-filter button[aria-pressed=true],.roast-opt.selected.unspecified { background:var(--rust); color:white }
+    .drink-filter span { font-weight:400; padding-left:3px }
+    .roast-selector { grid-template-columns:repeat(4,minmax(0,1fr)) }
+    .roast-opt { overflow-wrap:anywhere; min-width:0 }
+    .taste-line { font:italic 1rem/1.4 Georgia,serif; margin-top:5px; color:var(--rust); overflow-wrap:anywhere }
+    .bean-profile { margin:20px 0 0; padding:14px; background:var(--wash); border-radius:14px; font-size:1rem }
+    .recipe-bottom .bean-profile h2 { font:700 1.3rem Georgia,serif; margin:0 0 6px; color:var(--ink) }
+    .bean-profile dl>div { display:grid; grid-template-columns:32% minmax(0,1fr); gap:10px; padding:6px 0 }
+    .bean-profile dl>div+div { border-top:1px solid var(--rule) }
+    .bean-profile dt,.bean-profile a { color:var(--rust); font-weight:600 }
+    .bean-profile dd { margin:0; white-space:pre-wrap }
+    @media(max-width:520px) {
+      .drink-filter { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+      .drink-filter button { overflow-wrap:anywhere }
+    }
   </style>
 
 <link rel="stylesheet" href="assistant-inbox.css?v=1">
@@ -1412,7 +1429,7 @@
 
   <script src="vendor/react.production.min.js"></script>
   <script src="vendor/react-dom.production.min.js"></script>
-  <script src="auto-backup.js"></script><script src="app.js?v=4.5.2"></script>
+  <script src="auto-backup.js"></script><script src="app.js?v=4.6.0"></script>
   <script>
     if ("serviceWorker" in navigator && location.protocol !== "file:") {
       window.addEventListener("load", function () {

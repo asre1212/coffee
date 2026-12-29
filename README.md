@@ -10,8 +10,14 @@ the iPhone Home Screen as a standalone app.
 
 - Log beans per brew method with roaster, roast level, caffeine, origin
   countries, altitude (MASL), a 0–5 rating, and free-form brew instructions
-- Beans are shared across methods — editing a linked bean's facts (name,
-  roaster, origin, altitude) updates every entry that uses it
+- Espresso filters for Cortado, Americano and other or unclassified drinks.
+  Set the drink on each recipe in Edit. Older records stay unclassified.
+- Use Existing Bean links recipes by bean ID. Each linked recipe shares the
+  name, roaster, origins, altitude, tasting notes, cup profile, process,
+  varieties, lot details and source link. Roast, rating, caffeine and brew
+  instructions remain specific to the recipe.
+- Enter elevations in metres, including ranges like `1,500–1,950`. The
+  profile shows feet alongside metres.
 - Roll-up views by **origin country** and by **altitude**
 - Search entries by name, roaster, origin, altitude, or instructions
 - Optional coffee bag photo lookup that can prefill a new entry and mark
@@ -29,6 +35,21 @@ the last backup.
 
 To move to a new phone: Download Backup on the old device, open the app on the
 new device, ⚙ → Choose Backup File.
+
+### Adding researched profiles to an existing journal
+
+Download a JSON backup first. Keep it private and retain the original.
+In a copy, add optional strings `tastingNotes`, `sensoryProfile`, `process`,
+`varieties`, `lotNotes` and `sourceUrl` on each matching record in `beans`.
+Use `countries` for an array of origins and `altitude` for metres.
+Espresso entries can carry `drinkStyle` (cortado, americano or other).
+
+Choose **Settings → Fill missing profiles** to read the enriched copy.
+It matches bean ID, name and roaster and fills blank fields only. An unset
+roast can be filled from the same method, recipe ID and bean ID. No entries
+are added. Drink styles, ratings, instructions, timers and notes stay local.
+Use Edit for corrections. **Choose Backup File** is a separate full restore
+that replaces the journal.
 
 ## Repo layout
 
