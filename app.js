@@ -35,17 +35,93 @@ const SAMPLE_DATA = {
 const randomSuffix = () => Math.random().toString(36).slice(2, 8);
 const makeBeanId = () => `bean-${Date.now()}-${randomSuffix()}`;
 const makeEntryId = () => `${Date.now()}-${randomSuffix()}`;
+const profileFields = [["tastingNotes", "Tasting notes", "Berries, stone fruit, Earl Grey"], ["sensoryProfile", "Cup profile", "Acidity, aroma, body and finish"], ["process", "Process", "Washed, natural…"], ["varieties", "Varieties", "Cultivars or blend"], ["lotNotes", "Lot details", "Farm, harvest or rotating lots"], ["sourceUrl", "Source link", "https://…"]];
+const profileFacts = (bean, includeEmpty = false) => Object.fromEntries(profileFields.filter(([key]) => includeEmpty || typeof bean[key] === "string").map(([key]) => [key, typeof bean[key] === "string" ? bean[key] : ""]));
+const drinks = {
+  cortado: "Cortado",
+  americano: "Americano",
+  other: "Other / unset"
+};
+const drinkKey = bean => ["cortado", "americano"].includes(bean.drinkStyle) ? bean.drinkStyle : "other";
+const drinkName = bean => bean.timerMethod === "espresso" && drinkKey(bean) !== "other" ? drinks[bean.drinkStyle] : "";
+function altitudeLabel(raw) {
+  const metres = String(raw || "").replace(/,(?=\d{3}\b)/g, "").trim();
+  if (!/^\d+(?:\.\d+)?(?:\s*[-–—]\s*\d+(?:\.\d+)?)?\s*m?$/i.test(metres)) return raw;
+  const values = metres.match(/\d+(?:\.\d+)?/g).map(Number);
+  const format = scale => values.map(n => Math.round(n * scale).toLocaleString("en-US")).join("–");
+  return format(1) + " m (" + format(1 / 0.3048) + " ft)";
+}
+function BeanProfile({
+  bean
+}) {
+  const rows = [["Origin", bean.countries.join(", ")], ["Altitude", altitudeLabel(bean.altitude)], ["Roast", bean.roast !== "unspecified" && bean.roast], ...profileFields.map(([key, label]) => [label, typeof bean[key] === "string" && bean[key]])].filter(([, value]) => value);
+  if (!rows.length) return null;
+  return /*#__PURE__*/React.createElement("section", {
+    className: "bean-profile",
+    "aria-label": "Bean profile"
+  }, /*#__PURE__*/React.createElement("h2", null, "Bean profile"), /*#__PURE__*/React.createElement("dl", null, rows.map(([label, value]) => /*#__PURE__*/React.createElement("div", {
+    key: label
+  }, /*#__PURE__*/React.createElement("dt", null, label), /*#__PURE__*/React.createElement("dd", null, label === "Source link" && /^https?:\/\/[^\s/]+/i.test(value) ? /*#__PURE__*/React.createElement("a", {
+    href: value,
+    target: "_blank",
+    rel: "noopener noreferrer"
+  }, "View source \u2197") : value)))));
+}
+
+// Match stable IDs only. Never add entries or replace a populated field.
+function enrichProfiles(current, incoming) {
+  const updated = new Set();
+  const matched = new Set();
+  const beans = current.beans.map(bean => {
+    const matches = incoming.beans.filter(b => b.id === bean.id && b.name === bean.name && b.roaster === bean.roaster);
+    if (matches.length !== 1) return bean;
+    matched.add(bean.id);
+    const source = matches[0],
+      patch = {};
+    for (const key of ["altitude", ...profileFields.map(([key]) => key)]) {
+      if (!bean[key] && typeof source[key] === "string" && source[key].trim()) patch[key] = source[key];
+    }
+    if (!bean.countries.length && source.countries.length && source.countries.every(c => typeof c === "string" && c.trim())) patch.countries = source.countries;
+    if (!Object.keys(patch).length) return bean;
+    updated.add(bean.id);
+    return {
+      ...bean,
+      ...patch
+    };
+  });
+  const data = {
+    ...current,
+    beans
+  };
+  for (const {
+    key
+  } of BREW_METHODS) {
+    data[key] = current[key].map(entry => {
+      if (!matched.has(entry.beanId) || entry.roast !== "unspecified") return entry;
+      const source = incoming[key].find(row => row.id === entry.id && row.beanId === entry.beanId);
+      if (!source || !["light", "medium", "dark"].includes(source.roast)) return entry;
+      updated.add(entry.beanId);
+      return {
+        ...entry,
+        roast: source.roast
+      };
+    });
+  }
+  return {
+    data,
+    count: updated.size
+  };
+}
 const beanFactsFromEntry = entry => ({
   name: entry.name || "",
   roaster: entry.roaster || "",
   countries: Array.isArray(entry.countries) ? entry.countries : [],
-  altitude: entry.altitude || ""
+  altitude: String(entry.altitude ?? ""),
+  ...profileFacts(entry)
 });
 const withBeanFacts = (entry, beansById) => {
-  const {
-    id: _beanRecordId,
-    ...beanFacts
-  } = beansById[entry.beanId] || {};
+  const record = beansById[entry.beanId];
+  const beanFacts = record ? beanFactsFromEntry(record) : {};
   return {
     ...entry,
     ...beanFacts,
@@ -54,11 +130,11 @@ const withBeanFacts = (entry, beansById) => {
 };
 function normalizeData(raw) {
   const base = raw && typeof raw === "object" ? raw : {};
-  const beansById = {};
-  const usedKeys = {};
+  const beansById = Object.create(null);
   const beans = Array.isArray(base.beans) ? base.beans.map(bean => {
     const id = bean.id || makeBeanId();
     const normalized = {
+      ...bean,
       id,
       ...beanFactsFromEntry(bean)
     };
@@ -79,8 +155,8 @@ function normalizeData(raw) {
       id: entry.id || makeEntryId(),
       beanId,
       rating: typeof entry.rating === "number" ? entry.rating : null,
-      roast: entry.roast || "light",
-      caffeine: entry.caffeine || "caffeine",
+      roast: entry.roast || "unspecified",
+      caffeine: entry.caffeine || "unspecified",
       instructions: entry.instructions || ""
     };
   };
@@ -99,22 +175,8 @@ function normalizeData(raw) {
       return prepareTimer(entry);
     });
   });
-  beans.forEach(bean => {
-    const key = [(bean.name || "").trim().toLowerCase(), (bean.roaster || "").trim().toLowerCase()].join("|");
-    if (key !== "|" && usedKeys[key]) {
-      const canonicalId = usedKeys[key];
-      BREW_METHODS.forEach(method => {
-        normalized[method.key] = normalized[method.key].map(entry => entry.beanId === bean.id ? {
-          ...entry,
-          beanId: canonicalId
-        } : entry);
-      });
-    } else if (key !== "|") {
-      usedKeys[key] = bean.id;
-    }
-  });
-  const referencedIds = new Set(BREW_METHODS.flatMap(method => normalized[method.key].map(entry => entry.beanId)));
-  normalized.beans = beans.filter(bean => referencedIds.has(bean.id));
+
+  // Equal names can describe different lots. Only explicit bean IDs link recipes.
   return normalized;
 }
 
@@ -336,7 +398,7 @@ const defaultForm = {
 // numeric value used for sorting. Returns null when no number found.
 function parseMASL(str) {
   if (str == null) return null;
-  const matches = String(str).match(/\d+(?:\.\d+)?/g);
+  const matches = String(str).replace(/,(?=\d{3}\b)/g, "").split("(")[0].match(/\d+(?:\.\d+)?/g);
   if (!matches || !matches.length) return null;
   const nums = matches.map(Number).filter(n => !isNaN(n));
   return nums.length ? Math.max(...nums) : null;
@@ -550,18 +612,20 @@ async function exportToExcel(data) {
       "Bean Name": b.name,
       "Roaster": b.roaster || "",
       "Roast Level": b.roast ? b.roast.charAt(0).toUpperCase() + b.roast.slice(1) : "",
-      "Caffeine": b.caffeine === "decaf" ? "Decaf" : "Caffeinated",
+      "Caffeine": b.caffeine === "unspecified" ? "" : b.caffeine === "decaf" ? "Decaf" : "Caffeinated",
       "Origin": (b.countries || []).join(", "),
       "Altitude (MASL)": b.altitude || "",
       "Rating": b.rating,
       "Instructions": recipeText(b),
       "Water (g)": plan?.water ?? "",
       "Pour by (s)": plan?.pour ?? "",
-      "Drain by (s)": plan?.drain ?? ""
+      "Drain by (s)": plan?.drain ?? "",
+      "Espresso drink": method === "Espresso" ? drinks[b.drinkStyle] || "" : "",
+      ...Object.fromEntries(profileFields.map(([key, label]) => [label, b[key] || ""]))
     };
   });
   const allRows = BREW_METHODS.flatMap(method => toRows(normalized[method.key], method.label));
-  const COLS = [10, 22, 20, 12, 13, 30, 16, 8, 40, 13, 14, 15];
+  const COLS = [10, 22, 20, 12, 13, 30, 16, 8, 40, 13, 14, 15, 18, 34, 34, 20, 20, 30, 42];
   const wb = XLSX.utils.book_new();
 
   // Sheet 1 — All beans
@@ -638,7 +702,7 @@ function AllBeansCard({
     className: "origin-bean-tags"
   }, /*#__PURE__*/React.createElement("span", {
     className: "origin-method-badge"
-  }, bean.method), /*#__PURE__*/React.createElement("span", {
+  }, drinkName(bean) || bean.method), /*#__PURE__*/React.createElement("span", {
     className: "origin-method-badge"
   }, bean.roast), extraTags)), /*#__PURE__*/React.createElement("div", {
     className: "origin-bean-right"
@@ -1172,7 +1236,7 @@ function RecipeSheet({
     key: entry.id,
     "aria-current": entry.id === bean.id,
     onClick: () => select(entry.id)
-  }, /*#__PURE__*/React.createElement("b", null, entry.name), /*#__PURE__*/React.createElement("span", null, ratingText(entry.rating)), /*#__PURE__*/React.createElement("small", null, entry.roaster)))), /*#__PURE__*/React.createElement("article", {
+  }, /*#__PURE__*/React.createElement("b", null, entry.name), /*#__PURE__*/React.createElement("span", null, ratingText(entry.rating)), /*#__PURE__*/React.createElement("small", null, [drinkName(entry), entry.roaster].filter(Boolean).join(" · "))))), /*#__PURE__*/React.createElement("article", {
     className: "recipe-content"
   }, /*#__PURE__*/React.createElement("section", {
     className: "recipe-top"
@@ -1200,7 +1264,7 @@ function RecipeSheet({
   }, /*#__PURE__*/React.createElement("h1", {
     ref: title,
     tabIndex: -1
-  }, bean.name), /*#__PURE__*/React.createElement("b", null, ratingText(bean.rating), bean.rating != null && " / 5")), /*#__PURE__*/React.createElement("p", null, [bean.roaster, ...(bean.countries || []), bean.roast + " roast"].filter(Boolean).join(" · ")), /*#__PURE__*/React.createElement("div", {
+  }, bean.name), /*#__PURE__*/React.createElement("b", null, ratingText(bean.rating), bean.rating != null && " / 5")), /*#__PURE__*/React.createElement("p", null, [drinkName(bean), bean.roaster, ...(bean.countries || []), bean.roast !== "unspecified" && bean.roast + " roast"].filter(Boolean).join(" · ")), /*#__PURE__*/React.createElement("div", {
     className: "recipe-facts"
   }, grind && /*#__PURE__*/React.createElement("div", {
     className: "grind"
@@ -1228,7 +1292,9 @@ function RecipeSheet({
     className: "eyebrow"
   }, "Brew instructions"), /*#__PURE__*/React.createElement("div", {
     className: "detail-instructions-text" + (large ? " larger" : "")
-  }, instructions || "Choose Edit to add instructions."), /*#__PURE__*/React.createElement("footer", null, /*#__PURE__*/React.createElement("span", null, bean.caffeine === "unspecified" ? "Caffeine unknown" : bean.caffeine === "decaf" ? "Decaf" : "Caffeinated", bean.altitude && " · " + bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? " MASL" : "")), /*#__PURE__*/React.createElement("button", {
+  }, instructions || "Choose Edit to add instructions."), /*#__PURE__*/React.createElement(BeanProfile, {
+    bean: bean
+  }), /*#__PURE__*/React.createElement("footer", null, /*#__PURE__*/React.createElement("span", null, bean.caffeine === "unspecified" ? "Caffeine unknown" : bean.caffeine === "decaf" ? "Decaf" : "Caffeinated"), /*#__PURE__*/React.createElement("button", {
     className: "btn-delete",
     onClick: remove
   }, confirmDelete ? "Tap again to delete" : "Delete")))), canTime && timer && /*#__PURE__*/React.createElement(BrewTimer, {
@@ -1239,6 +1305,7 @@ function RecipeSheet({
   }));
 }
 function CoffeeLog() {
+  const [drinkFilter, setDrinkFilter] = useState("all");
   const [activeTab, setActiveTab] = useState("espresso");
   const [data, setData] = useState(loadData);
   const [showForm, setShowForm] = useState(false);
@@ -1559,7 +1626,7 @@ function CoffeeLog() {
     } catch (e) {}
     window.location.reload();
   };
-  const handleImportFile = e => {
+  const handleImportFile = (e, profilesOnly = false) => {
     const file = e.target.files[0];
     if (!file) return;
     const sequence = ++importSequence.current,
@@ -1581,6 +1648,19 @@ function CoffeeLog() {
         setImportMsg({
           type: "error",
           text: "Your journal changed while the backup was being read. Nothing was imported. Review your changes, then select the backup again if you still want to replace them."
+        });
+        e.target.value = "";
+        return;
+      }
+      if (profilesOnly) {
+        const result = enrichProfiles(selectedView, newData);
+        if (result.count) {
+          writeJournal(result.data);
+          setData(result.data);
+        }
+        setImportMsg({
+          type: "success",
+          text: result.count ? "Profiles updated: " + result.count : "No missing details found for matching beans."
         });
         e.target.value = "";
         return;
@@ -1617,8 +1697,9 @@ function CoffeeLog() {
     timerMethod: activeTab
   }));
   const searchQuery = search.trim().toLowerCase();
-  const visibleBeans = searchQuery ? currentBeans.filter(b => [b.name, b.roaster, b.altitude, b.instructions, ...(b.countries || [])].some(v => (v || "").toLowerCase().includes(searchQuery))) : currentBeans;
-  const grouped = ROAST_ORDER.reduce((acc, roast) => {
+  const filteredDrinks = activeTab === "espresso" && drinkFilter !== "all" ? currentBeans.filter(bean => drinkKey(bean) === drinkFilter) : currentBeans;
+  const visibleBeans = searchQuery ? filteredDrinks.filter(b => [b.name, b.roaster, b.altitude, b.instructions, drinkName(b), ...Object.values(profileFacts(b)), ...(b.countries || [])].some(v => (v || "").toLowerCase().includes(searchQuery))) : filteredDrinks;
+  const grouped = [...new Set([...ROAST_ORDER, ...visibleBeans.map(b => b.roast)])].reduce((acc, roast) => {
     const items = visibleBeans.filter(b => b.roast === roast).sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
     if (items.length) acc[roast] = items;
     return acc;
@@ -1626,7 +1707,8 @@ function CoffeeLog() {
   const openAdd = event => {
     modalOpener.current = event?.currentTarget || document.activeElement;
     setForm({
-      ...defaultForm
+      ...defaultForm,
+      drinkStyle: drinkFilter === "all" ? "" : drinkFilter
     });
     setEditingId(null);
     setShowForm(true);
@@ -1711,7 +1793,8 @@ function CoffeeLog() {
         name: form.name.trim(),
         roaster: form.roaster.trim(),
         countries: form.countries || [],
-        altitude: form.altitude || ""
+        altitude: form.altitude || "",
+        ...profileFacts(form)
       };
       const beans = prev.beans && prev.beans.some(bean => bean.id === beanId) ? prev.beans.map(bean => bean.id === beanId ? {
         ...bean,
@@ -1722,6 +1805,9 @@ function CoffeeLog() {
         id: editingId || makeEntryId(),
         beanId,
         roast: form.roast,
+        ...(activeTab === "espresso" && form.drinkStyle !== undefined ? {
+          drinkStyle: form.drinkStyle
+        } : {}),
         rating: form.rating,
         caffeine: form.caffeine,
         instructions: form.instructions
@@ -1749,6 +1835,7 @@ function CoffeeLog() {
       setFormSaving(false);
     }
     setData(next);
+    if (drinkFilter !== "all") setDrinkFilter(drinkKey(form));
     closeForm();
   };
   const deleteBean = async id => {
@@ -1758,6 +1845,12 @@ function CoffeeLog() {
       ...data,
       [activeTab]: (data[activeTab] || []).filter(b => b.id !== id)
     });
+    const removed = data[activeTab].find(row => row.id === id);
+    if (removed && !BREW_METHODS.some(({
+      key
+    }) => next[key].some(row => row.beanId === removed.beanId))) {
+      next.beans = next.beans.filter(bean => bean.id !== removed.beanId);
+    }
     setDeleteSaving(true);
     try {
       await commitEditor(next, expected, () => editorView.current.detailId === id);
@@ -1777,6 +1870,7 @@ function CoffeeLog() {
   const backupWarn = totalEntryCount > 0 && (backupAt === null || backupAgeDays > 30);
   const switchTab = tab => {
     setActiveTab(tab);
+    setDrinkFilter("all");
     setDetailId(null);
     setShowOrigin(false);
     setShowAltitude(false);
@@ -1795,6 +1889,7 @@ function CoffeeLog() {
     setForm({
       ...form,
       beanId,
+      ...profileFacts(bean, true),
       name: bean.name || "",
       roaster: bean.roaster || "",
       countries: bean.countries || [],
@@ -2009,9 +2104,20 @@ function CoffeeLog() {
     className: "edition-bar"
   }, /*#__PURE__*/React.createElement("span", {
     className: "edition-text"
-  }, currentBeans.length, " ", currentBeans.length === 1 ? "ENTRY" : "ENTRIES", " \xB7 BY ROAST & RATING"), /*#__PURE__*/React.createElement("span", {
+  }, visibleBeans.length, " ", visibleBeans.length === 1 ? "ENTRY" : "ENTRIES", " \xB7 BY ROAST & RATING"), /*#__PURE__*/React.createElement("span", {
     className: "edition-text"
-  }, methodShortLabel(activeTab))), currentBeans.length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, methodShortLabel(activeTab))), activeTab === "espresso" && /*#__PURE__*/React.createElement("div", {
+    className: "drink-filter",
+    role: "group",
+    "aria-label": "Espresso drinks"
+  }, Object.entries({
+    all: "All",
+    ...drinks
+  }).map(([key, label]) => /*#__PURE__*/React.createElement("button", {
+    key: key,
+    "aria-pressed": drinkFilter === key,
+    onClick: () => setDrinkFilter(key)
+  }, label, " ", /*#__PURE__*/React.createElement("span", null, key === "all" ? currentBeans.length : currentBeans.filter(b => drinkKey(b) === key).length)))), currentBeans.length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "search-bar"
   }, /*#__PURE__*/React.createElement("input", {
     className: "search-input",
@@ -2036,7 +2142,7 @@ function CoffeeLog() {
     className: "empty-state-title"
   }, "No matches."), /*#__PURE__*/React.createElement("div", {
     className: "empty-state-sub"
-  }, "No ", methodLabel(activeTab).toLowerCase(), " entries match \"", search.trim(), "\".")) : Object.entries(grouped).map(([roast, beans]) => /*#__PURE__*/React.createElement("div", {
+  }, search.trim() ? "Try another search or category." : "Tap + Add to log a drink here.")) : Object.entries(grouped).map(([roast, beans]) => /*#__PURE__*/React.createElement("div", {
     key: roast,
     className: "roast-group"
   }, /*#__PURE__*/React.createElement("div", {
@@ -2051,7 +2157,7 @@ function CoffeeLog() {
     "data-entry-id": bean.id,
     role: "button",
     tabIndex: 0,
-    "aria-label": `${bean.name}${bean.roaster ? `, ${bean.roaster}` : ""} — view details`,
+    "aria-label": `${bean.name}${drinkName(bean) ? ", " + drinkName(bean) : ""}${bean.roaster ? `, ${bean.roaster}` : ""} — view details`,
     onClick: () => readEntry(bean.id),
     onKeyDown: e => {
       if (e.key === "Enter" || e.key === " ") {
@@ -2069,7 +2175,9 @@ function CoffeeLog() {
     className: "rating-num"
   }, ratingText(bean.rating)))), /*#__PURE__*/React.createElement("div", {
     className: "bean-roaster"
-  }, [bean.roaster, ...(bean.countries || []), bean.altitude && bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? "\u00a0m" : ""), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · "))), /*#__PURE__*/React.createElement(TimerShortcut, {
+  }, [drinkName(bean), bean.roaster, ...(bean.countries || []), bean.altitude && bean.altitude + (/^[\d, –-]+$/.test(bean.altitude) ? "\u00a0m" : ""), bean.caffeine === "decaf" && "Decaf"].filter(Boolean).join(" · ")), typeof bean.tastingNotes === "string" && bean.tastingNotes && /*#__PURE__*/React.createElement("div", {
+    className: "taste-line"
+  }, bean.tastingNotes)), /*#__PURE__*/React.createElement(TimerShortcut, {
     bean: bean
   }))))), /*#__PURE__*/React.createElement("div", {
     className: "notes-section"
@@ -2179,7 +2287,21 @@ function CoffeeLog() {
       setImportMsg(null);
       document.getElementById("import-file").click();
     }
-  }, "\u2191 Choose Backup File"), importMsg && /*#__PURE__*/React.createElement("div", {
+  }, "\u2191 Choose Backup File"), /*#__PURE__*/React.createElement("div", {
+    className: "settings-row-desc"
+  }, "Fill blank bean details from a matching backup. Keeps all local recipes and ratings."), /*#__PURE__*/React.createElement("input", {
+    type: "file",
+    accept: ".json,application/json",
+    className: "import-file-input",
+    id: "profile-file",
+    onChange: event => handleImportFile(event, true)
+  }), /*#__PURE__*/React.createElement("button", {
+    className: "btn-settings-action outline",
+    onClick: () => {
+      setImportMsg(null);
+      document.getElementById("profile-file").click();
+    }
+  }, "Fill missing profiles"), importMsg && /*#__PURE__*/React.createElement("div", {
     className: `import-msg ${importMsg.type}`
   }, importMsg.text)), /*#__PURE__*/React.createElement("div", {
     className: "settings-section-label"
@@ -2189,7 +2311,7 @@ function CoffeeLog() {
     className: "settings-row-title"
   }, "Refresh App"), /*#__PURE__*/React.createElement("div", {
     className: "settings-row-desc"
-  }, "Coffee Gazette v4.5.2"), /*#__PURE__*/React.createElement("div", {
+  }, "Coffee Gazette v4.6.0"), /*#__PURE__*/React.createElement("div", {
     className: "settings-row-desc"
   }, "Fetches the latest version of the app from GitHub. Your saved entries won't be affected \u2014 they live in your browser's local storage."), /*#__PURE__*/React.createElement("button", {
     className: "btn-settings-action outline",
@@ -2234,7 +2356,25 @@ function CoffeeLog() {
     onClick: closeForm
   }, "\u2715")), saveFeedback(), /*#__PURE__*/React.createElement("div", {
     className: "form-body"
-  }, linkedBeanOptions.length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, activeTab === "espresso" && /*#__PURE__*/React.createElement("div", {
+    className: "form-field"
+  }, /*#__PURE__*/React.createElement("label", {
+    className: "form-label",
+    htmlFor: "drink-style"
+  }, "Espresso drink"), /*#__PURE__*/React.createElement("select", {
+    id: "drink-style",
+    className: "linked-bean-select",
+    value: form.drinkStyle || "",
+    onChange: event => setForm({
+      ...form,
+      drinkStyle: event.target.value
+    })
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "Unspecified"), Object.entries(drinks).map(([key, label]) => /*#__PURE__*/React.createElement("option", {
+    key: key,
+    value: key
+  }, key === "other" ? "Other" : label)))), linkedBeanOptions.length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "form-field"
   }, /*#__PURE__*/React.createElement("label", {
     className: "form-label",
@@ -2251,7 +2391,7 @@ function CoffeeLog() {
     value: bean.id
   }, bean.name || "Unnamed Bean", bean.roaster ? ` — ${bean.roaster}` : ""))), /*#__PURE__*/React.createElement("div", {
     className: "linked-bean-help"
-  }, "Pulls shared bean info into this entry. Editing name, roaster, origin, or altitude here updates every linked log.")), /*#__PURE__*/React.createElement("div", {
+  }, "Pulls shared bean info into this entry. Name, roaster, origin, altitude and profile edits update every linked log.")), /*#__PURE__*/React.createElement("div", {
     className: "form-field"
   }, /*#__PURE__*/React.createElement("label", {
     className: "form-label",
@@ -2285,7 +2425,7 @@ function CoffeeLog() {
     className: "form-label"
   }, "Roast Level"), /*#__PURE__*/React.createElement("div", {
     className: "roast-selector"
-  }, ["light", "medium", "dark"].map(r => /*#__PURE__*/React.createElement("button", {
+  }, ROAST_ORDER.map(r => /*#__PURE__*/React.createElement("button", {
     type: "button",
     key: r,
     className: `roast-opt ${form.roast === r ? `selected ${r}` : ""}`,
@@ -2296,7 +2436,7 @@ function CoffeeLog() {
     })
   }, /*#__PURE__*/React.createElement("span", {
     className: `roast-circle ${r}`
-  }), r.toUpperCase())))), /*#__PURE__*/React.createElement("div", {
+  }), r === "unspecified" ? "Unset" : r.toUpperCase())))), /*#__PURE__*/React.createElement("div", {
     className: "form-field"
   }, /*#__PURE__*/React.createElement("label", {
     className: "form-label"
@@ -2337,13 +2477,28 @@ function CoffeeLog() {
     id: "field-altitude",
     className: "form-input",
     placeholder: "e.g. 1750  or  1500-1800",
-    inputMode: "numeric",
     value: form.altitude || "",
     onChange: e => setForm({
       ...form,
       altitude: e.target.value
     })
-  })), /*#__PURE__*/React.createElement("div", {
+  })), profileFields.map(([key, label, hint]) => /*#__PURE__*/React.createElement("div", {
+    className: "form-field",
+    key: key
+  }, /*#__PURE__*/React.createElement("label", {
+    className: "form-label",
+    htmlFor: "field-" + key
+  }, label), /*#__PURE__*/React.createElement("input", {
+    id: "field-" + key,
+    className: "form-input",
+    placeholder: hint,
+    inputMode: key === "sourceUrl" ? "url" : "text",
+    value: form[key] || "",
+    onChange: event => setForm({
+      ...form,
+      [key]: event.target.value
+    })
+  }))), /*#__PURE__*/React.createElement("div", {
     className: "form-field"
   }, /*#__PURE__*/React.createElement("label", {
     className: "form-label",
